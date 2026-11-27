@@ -115,3 +115,5 @@ node 绑定目前仍寄生在 `typescript/` 里（napi crate 住 `typescript/nat
 - `build-package-script`：typescript 拼发布包脚本命名 `typescript/scripts/build-package.mjs`
   （合并旧 merge_browser + publish_shell 的 hub+license 部分）；两端产物拷贝逻辑收进
   `typescript/scripts/merge_dist.mjs`。
+- `skip-archive-health-check`：本 change 归档时跳过 health-check spec 的 archive 态全项目
+  体检（人工裁决 2026-11-27）；apply 态被触碰文件体检照常执行，不受本裁决影响。

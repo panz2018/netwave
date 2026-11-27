@@ -44,3 +44,4 @@
 - [ ] 5.6 `体检`：对触碰文件全文只读体检（health-check apply 态），发现落 Plan/ 点名
 - [ ] 5.7 `迟到追加`：复查 proposal.md 已定裁决每关键词载体任务已打勾
 - [ ] 5.8 `check:outdated`：跑 pnpm check:outdated 并按 dependency-upgrade spec 消化 LAG（升级+全闸门+四端对拍），复跑至退出码 0
+- [x] 5.9 `skip-archive-health-check`：归档时跳过 health-check archive 态全项目体检（人工裁决，跳过 2026-11-27）；apply 态体检（5.6）照常
