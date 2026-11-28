@@ -10,7 +10,7 @@
     "noEmit": true,
     // src/ and test/ import each other with explicit `.ts` specifiers
     // (vitest resolves them directly; tsdown keeps them external and
-    // publish_shell.mjs rewrites them in the dist output).
+    // postbuild.mjs rewrites them in the dist output).
     "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "esModuleInterop": true,

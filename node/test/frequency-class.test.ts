@@ -6,7 +6,7 @@
 import { inspect } from "node:util";
 
 import { describe, expect, it } from "vitest";
-import { Frequency, FrequencyUnit, WavelengthUnit } from "../../src/index.node.ts";
+import { Frequency, FrequencyUnit, WavelengthUnit } from "../src/index.node.ts";
 
 describe("native frequency functional surface", () => {
   it("fromF multiplies by unit into Hz", () => {

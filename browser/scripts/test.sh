@@ -10,11 +10,11 @@ cd "$(dirname "$0")/../.."
 # Toolchain probes: missing tools print the install command and exit non-zero —
 # never auto-install (machine side effect; CI has its own install steps).
 if ! command -v wasm-pack >/dev/null 2>&1; then
-  echo "wasm-pack not found — install it with: bash scripts/install_wasm_pack.sh" >&2
+  echo "wasm-pack not found — install it with: bash browser/scripts/install_wasm_pack.sh" >&2
   exit 1
 fi
 if ! command -v wasm-opt >/dev/null 2>&1; then
-  echo "wasm-opt (binaryen) not found — install it with: bash scripts/install_binaryen.sh" >&2
+  echo "wasm-opt (binaryen) not found — install it with: bash browser/scripts/install_binaryen.sh" >&2
   exit 1
 fi
 # rustup target list follows the rust-toolchain.toml override, so this probe

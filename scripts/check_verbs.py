@@ -20,7 +20,7 @@ Rules:
     artifact is red (the retired verbs must never resurface)
   - ironclad rule 15 (construction entry): no `pub fn new` in core/src, no
     `#[new]`/`#[napi(constructor)]` in the native bindings, every
-    `constructor(` in typescript/src must be `private` — public construction
+    `constructor(` in node/src must be `private` — public construction
     is `fromX` factories only
 
 Run after all three glues are built (the node job's `test:cross` step).
@@ -87,7 +87,7 @@ PROTOCOL_HOOKS = {"toString", "str", "repr", "len"}
 FORBIDDEN = {"free", "release", "writeTouchstone"}
 
 PYI = ROOT / "python" / "netwave" / "_netwave.pyi"
-NODE_DTS = ROOT / "typescript" / "dist" / "index.node.generated.d.mts"
+NODE_DTS = ROOT / "node" / "dist" / "index.node.generated.d.mts"
 BROWSER_DTS = ROOT / "browser" / "dist" / "index.browser.d.mts"
 # The wasm glue is the raw wasm-bindgen output: the single generic `call` is
 # the ONLY dispatch entry, plus the `register_resources` start hook (a
@@ -299,8 +299,8 @@ def main() -> int:
         ("core/src", ROOT / "core" / "src", r"\bpub fn new\s*[<(]"),
         ("python/src", ROOT / "python" / "src", r"#\[new\]"),
         (
-            "typescript/native/src",
-            ROOT / "typescript" / "native" / "src",
+            "node/src",
+            ROOT / "node" / "src",
             r"#\[napi\(constructor\)\]",
         ),
     ]
@@ -312,7 +312,7 @@ def main() -> int:
             if hit:
                 print(f"VERBS: rule 15 — {label} has {hit.group(0)!r} ({path})")
                 bad += 1
-    for path in sorted((ROOT / "typescript" / "src").rglob("*.ts")):
+    for path in sorted((ROOT / "node" / "src").rglob("*.ts")):
         code = strip_comments(path.read_text(encoding="utf-8"))
         for match in re.finditer(r"^\s*(private\s+)?constructor\(", code, flags=re.MULTILINE):
             if not match.group(1):

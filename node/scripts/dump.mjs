@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Node (napi) cross-binding dump: emit the λ↔f axis and the Touchstone S
 // master data per sample. Usage (from repo root): node
-// typescript/scripts/dump.node.mjs <out_dir>. Emits <out>/node/freq.bin and
+// node/scripts/dump.mjs <out_dir>. Emits <out>/node/freq.bin and
 // <out>/node/<sample>/s.bin|z0.bin|version.txt (raw little-endian f64 bytes,
 // re/im interleaved). Binary, not JSON: JSON.stringify writes -0 as 0 and
 // loses the sign bit, making bit-exact comparison impossible. The browser end
@@ -10,12 +10,12 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 // Samples resolve relative to this script, not cwd, so the dump runs the
-// same from the repo root (test:cross) and from typescript/ (dump:node).
+// same from the repo root (test:cross) and from node/ (pnpm -C node dump).
 const samplesDir = resolve(import.meta.dirname, "../../oracle/samples");
 
 const out = process.argv[2];
 if (!out) {
-  console.error("usage: node typescript/scripts/dump.node.mjs <out_dir>");
+  console.error("usage: node node/scripts/dump.mjs <out_dir>");
   process.exit(2);
 }
 mkdirSync(out, { recursive: true });

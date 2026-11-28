@@ -135,12 +135,12 @@ jobs:
         # anonymous 60 req/h quota gets exhausted by parallel jobs).
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/install_binaryen.sh
+        run: bash browser/scripts/install_binaryen.sh
       - name: install wasm-pack (latest official binary)
         # cargo install compiles for minutes; official prebuilt tarballs.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/install_wasm_pack.sh
+        run: bash browser/scripts/install_wasm_pack.sh
       - uses: pnpm/action-setup@v6
       - run: pnpm install
       - name: install Chromium (headless shell only)
@@ -262,28 +262,45 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           rustup target add wasm32-unknown-unknown
-          bash scripts/install_wasm_pack.sh
-          bash scripts/install_binaryen.sh
+          bash browser/scripts/install_wasm_pack.sh
+          bash browser/scripts/install_binaryen.sh
       - name: install cargo-llvm-cov (latest official binary)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/install_cargo_llvm_cov.sh
-      - name: typescript test entry (browser build + native glue coverage + typecheck
-          + dts any + node-driven browser unit suite)
-        # Command details live once in scripts/run/test_ts.sh — the same file
-        # local `pnpm test:ts` calls (browser build, show-env/clean/build:native:debug/
-        # test:native/report/gate floor 100, typecheck, dts any check, node-driven
-        # browser unit suite). show-env/clean/build/test/report share the script's
-        # single process, so the instrumentation env never crosses a step boundary.
-        # The --coverage flag is baked into each package.json's test scripts, not
-        # repeated here.
+      - name: build browser glue (for the node-driven unit suite + cross dump)
+        # The node job runs the browser unit suite (below) and the cross-binding
+        # dump, both of which read browser/dist artifacts (values.generated.mjs,
+        # the wasm glue). node/scripts/test.sh builds only napi — node's shell is
+        # independent of browser — so this job builds browser once here. wasm-pack
+        # uses CARGO_TARGET_DIR=./target-wasm, so this build is not instrumented
+        # and is unaffected by the node coverage chain's show-env below.
+        run: pnpm -C browser build
+      - name: node test entry (native glue coverage + typecheck)
+        # Command details live once in node/scripts/test.sh — the same file
+        # local `pnpm test:node` calls (show-env/clean/build:debug/test:unit/
+        # report/gate floor 100/typecheck). show-env/clean/build/test/report
+        # share the script's single process, so the instrumentation env never
+        # crosses a step boundary. The --coverage flag is baked into
+        # node/package.json's test:unit, not repeated here.
         shell: bash
-        run: bash scripts/run/test_ts.sh
+        run: bash node/scripts/test.sh
       - name: upload native glue coverage report
         uses: actions/upload-artifact@v7
         with:
           name: coverage-native-${{ matrix.os }}-${{ matrix.node-version }}
           path: coverage/coverage-native.json
+      - name: node-driven browser unit suite (wasm loads on this node version)
+        # Unit-test nature: the same test/unit code the browser job runs, here
+        # proving the wasm artifact loads and passes on this node version. Needs
+        # the browser build above (values.generated.mjs).
+        run: pnpm -C browser test:unit
+      - name: typescript publish shell QC (merge dist + dts hub + structure test)
+        # Command details live once in typescript/package.json's `test` (build +
+        # test:unit + typecheck): assembles the published netwave package from
+        # node/dist + browser/dist, asserts its exports/structure, and runs the
+        # dts any-typed guard. The glues are already built above.
+        run: pnpm -C typescript test
       - name: install Chromium (headless shell only, for the browser dump)
         # The browser-end cross-binding dump drives a real browser (playwright +
         # chromium); test_cross.sh probes the cache and never auto-installs.
@@ -294,10 +311,10 @@ jobs:
         # local `pnpm test:cross` calls (python glue build via python/scripts/
         # build.sh, four-end dump, compare_cross.py grading with the built-in
         # anti-tautology tamper self-check, check_vocab_types.py, check_verbs.py).
-        # The napi artifacts the dumps read are built by the test_ts.sh step
-        # above; the browser wasm glue by `pnpm -C browser build` (inside
-        # test_ts.sh). The python glue has no builder in this job, so
-        # test_cross.sh builds it itself via build.sh.
+        # The napi artifacts the dumps read are built by the node test entry step
+        # above; the browser wasm glue by the browser build step. The python glue
+        # has no builder in this job, so test_cross.sh builds it itself via
+        # build.sh.
         shell: bash
         run: bash scripts/run/test_cross.sh
 

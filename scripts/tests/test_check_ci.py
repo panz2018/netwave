@@ -1,7 +1,8 @@
-"""Gate tests for check_ci.py's root-scope rule: every root `test:*` script must
-be wired into ci.yml via its run-script file `scripts/run/test_<name>.sh`, and
-the retired typescript-literal rule must not misfire once the node job calls the
-root script instead of inlining `typescript test:<name>`."""
+"""Gate tests for check_ci.py's all-package rule: every `test:*` script in the
+root and each workspace package.json must be wired into ci.yml — either its exact
+command value appears as a CI step, or it is invoked (transitively) by a command
+that does. The retired typescript-literal rule must not misfire once the node job
+calls node/scripts/test.sh instead of inlining `typescript test:<name>`."""
 
 import json
 import runpy
@@ -12,39 +13,48 @@ import check_ci
 import pytest
 
 
+def _write_pkg(dir_path: Path, scripts: dict[str, str]) -> None:
+    dir_path.mkdir(parents=True, exist_ok=True)
+    (dir_path / "package.json").write_text(json.dumps({"scripts": scripts}), encoding="utf-8")
+
+
 def _root(tmp_path: Path, scripts: dict[str, str], ci: str) -> Path:
     (tmp_path / ".github" / "workflows").mkdir(parents=True, exist_ok=True)
-    (tmp_path / "package.json").write_text(json.dumps({"scripts": scripts}), encoding="utf-8")
+    _write_pkg(tmp_path, scripts)
     (tmp_path / ".github" / "workflows" / "ci.yml").write_text(ci, encoding="utf-8")
     return tmp_path
+
+
+def _missing_names(result: list[dict[str, str]]) -> list[str]:
+    return [item["name"] for item in result]
 
 
 def test_missing_run_script_is_reported(tmp_path: Path) -> None:
     root = _root(
         tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
+        {"test:node": "bash node/scripts/test.sh"},
         "jobs:\n  lint:\n    steps: []\n",
     )
-    assert check_ci.check(root) == ["test:ts"]
+    assert _missing_names(check_ci.check(root)) == ["test:node"]
 
 
 def test_wired_run_script_passes(tmp_path: Path) -> None:
     root = _root(
         tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
-        "jobs:\n  node:\n    steps:\n      - run: bash scripts/run/test_ts.sh\n",
+        {"test:node": "bash node/scripts/test.sh"},
+        "jobs:\n  node:\n    steps:\n      - run: bash node/scripts/test.sh\n",
     )
     assert check_ci.check(root) == []
 
 
 def test_typescript_literal_absence_does_not_misfire(tmp_path: Path) -> None:
     # The retired rule required the literal `typescript test:native` in ci.yml.
-    # Once the node job calls the root script, that literal is gone; the new
-    # root-scope rule must pass on the script path alone.
+    # Once the node job calls node/scripts/test.sh, that literal is gone; the new
+    # all-package rule must pass on the script path alone.
     root = _root(
         tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
-        "jobs:\n  node:\n    steps:\n      - run: bash scripts/run/test_ts.sh\n",
+        {"test:node": "bash node/scripts/test.sh"},
+        "jobs:\n  node:\n    steps:\n      - run: bash node/scripts/test.sh\n",
     )
     assert "typescript test:native" not in (root / ".github" / "workflows" / "ci.yml").read_text(
         encoding="utf-8"
@@ -53,13 +63,21 @@ def test_typescript_literal_absence_does_not_misfire(tmp_path: Path) -> None:
 
 
 def test_cross_entry_wired_in_real_repo() -> None:
-    # The renamed cross gate (check:cross -> test:cross) must be wired through
-    # scripts/run/test_cross.sh in the real repo, not just in fixtures.
+    # The cross gate must be wired through scripts/run/test_cross.sh in the real
+    # repo, not just in fixtures.
     pkg = json.loads((check_ci.ROOT / "package.json").read_text(encoding="utf-8"))
     assert pkg["scripts"]["test:cross"] == "bash scripts/run/test_cross.sh"
     ci = (check_ci.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "bash scripts/run/test_cross.sh" in ci
-    assert "check:cross" not in ci
+
+
+def test_node_entry_wired_in_real_repo() -> None:
+    # The renamed node gate (test:ts -> test:node) delegates to node/scripts/
+    # test.sh, which the real ci.yml's node job runs.
+    pkg = json.loads((check_ci.ROOT / "package.json").read_text(encoding="utf-8"))
+    assert pkg["scripts"]["test:node"] == "bash node/scripts/test.sh"
+    ci = (check_ci.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "bash node/scripts/test.sh" in ci
 
 
 def test_multi_segment_name_maps_by_first_segment(tmp_path: Path) -> None:
@@ -72,9 +90,8 @@ def test_multi_segment_name_maps_by_first_segment(tmp_path: Path) -> None:
 
 
 def test_subproject_bash_script_wired_passes(tmp_path: Path) -> None:
-    # A root `test:<seg>` whose value is a `bash <path>.sh` at a non-scripts/run
-    # path (a subproject's own script, e.g. python/scripts/test.sh) must be
-    # wired by its exact command string appearing in ci.yml.
+    # A root `test:<seg>` whose value is a `bash <path>.sh` at a subproject path
+    # must be wired by its exact command string appearing in ci.yml.
     root = _root(
         tmp_path,
         {"test:py": "bash python/scripts/test.sh"},
@@ -89,13 +106,10 @@ def test_subproject_bash_script_missing_is_reported(tmp_path: Path) -> None:
         {"test:py": "bash python/scripts/test.sh"},
         "jobs:\n  lint:\n    steps: []\n",
     )
-    assert check_ci.check(root) == ["test:py"]
+    assert _missing_names(check_ci.check(root)) == ["test:py"]
 
 
 def test_delegated_pnpm_command_wired_passes(tmp_path: Path) -> None:
-    # A root `test:<seg>` whose value is a `pnpm -C <pkg> <cmd>` delegation has
-    # no scripts/run/test_<seg>.sh file; the gate must instead require that
-    # delegated command string to appear in ci.yml.
     root = _root(
         tmp_path,
         {"test:browser": "pnpm -C browser test"},
@@ -105,35 +119,55 @@ def test_delegated_pnpm_command_wired_passes(tmp_path: Path) -> None:
 
 
 def test_delegated_pnpm_command_missing_is_reported(tmp_path: Path) -> None:
-    # The delegated command absent from ci.yml must be reported (the gate still
-    # proves the command runs, just via the delegated form).
     root = _root(
         tmp_path,
         {"test:browser": "pnpm -C browser test"},
         "jobs:\n  lint:\n    steps: []\n",
     )
-    assert check_ci.check(root) == ["test:browser"]
+    assert _missing_names(check_ci.check(root)) == ["test:browser"]
 
 
-def test_delegated_form_only_triggers_on_pnpm_prefix(tmp_path: Path) -> None:
-    # Only a value starting with the `pnpm -C` prefix (then a space) takes the
-    # delegation branch; any other value keeps the bash run-script rule. A
-    # non-delegated value pointing at a script absent from ci.yml is reported.
-    root = _root(
-        tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
-        "jobs:\n  node:\n    steps:\n      - run: pnpm -C browser test\n",
+def test_subpackage_test_script_wired_via_package_test(tmp_path: Path) -> None:
+    # A subpackage's own `test:*` (not in the root) is wired when a CI-wired
+    # command invokes it transitively: ci.yml runs `pnpm -C browser test`, whose
+    # value is `bash scripts/test.sh` (resolved under browser/), which calls
+    # `pnpm -C browser test:unit`. The gate must follow that chain.
+    root = _root(tmp_path, {}, "jobs:\n  browser:\n    steps:\n      - run: pnpm -C browser test\n")
+    _write_pkg(root / "browser", {"test": "bash scripts/test.sh", "test:unit": "vitest run"})
+    (root / "browser" / "scripts").mkdir()
+    (root / "browser" / "scripts" / "test.sh").write_text(
+        "pnpm -C browser test:unit\n", encoding="utf-8"
     )
-    assert check_ci.check(root) == ["test:ts"]
+    assert check_ci.check(root) == []
 
 
-def test_browser_delegation_wired_in_real_repo() -> None:
-    # The real repo's root test:browser delegates to `pnpm -C browser test`, and
-    # ci.yml's browser job runs that delegated command (not a run-script path).
-    pkg = json.loads((check_ci.ROOT / "package.json").read_text(encoding="utf-8"))
-    assert pkg["scripts"]["test:browser"] == "pnpm -C browser test"
-    ci = (check_ci.ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
-    assert "pnpm -C browser test" in ci
+def test_subpackage_test_script_detached_is_reported(tmp_path: Path) -> None:
+    # The same subpackage `test:unit` is reported when nothing wired into ci.yml
+    # reaches it (the package `test` entry never calls it).
+    root = _root(tmp_path, {}, "jobs:\n  browser:\n    steps:\n      - run: pnpm -C browser test\n")
+    _write_pkg(root / "browser", {"test": "echo noop", "test:unit": "vitest run"})
+    assert _missing_names(check_ci.check(root)) == ["test:unit"]
+
+
+def test_typescript_shell_qc_wired_via_package_test(tmp_path: Path) -> None:
+    # The publish shell's QC lives in its own package `test` (build + test:unit +
+    # typecheck); ci.yml calling `pnpm -C typescript test` wires its test:unit.
+    root = _root(tmp_path, {}, "jobs:\n  node:\n    steps:\n      - run: pnpm -C typescript test\n")
+    _write_pkg(
+        root / "typescript",
+        {"test": "pnpm build && pnpm test:unit && pnpm typecheck", "test:unit": "vitest run"},
+    )
+    assert check_ci.check(root) == []
+
+
+def test_package_script_delegating_cross_package_is_followed(tmp_path: Path) -> None:
+    # A package script whose VALUE delegates to another package via `pnpm -C`
+    # (not a bare same-package call) must be followed too: ci.yml runs
+    # `pnpm -C shell test`, whose value calls `pnpm -C lib test:unit`.
+    root = _root(tmp_path, {}, "jobs:\n  node:\n    steps:\n      - run: pnpm -C shell test\n")
+    _write_pkg(root / "shell", {"test": "pnpm -C lib test:unit"})
+    _write_pkg(root / "lib", {"test:unit": "vitest run"})
+    assert check_ci.check(root) == []
 
 
 def test_non_test_scripts_ignored(tmp_path: Path) -> None:
@@ -145,15 +179,33 @@ def test_non_test_scripts_ignored(tmp_path: Path) -> None:
     assert check_ci.check(root) == []
 
 
+def test_malformed_subpackage_json_does_not_crash(tmp_path: Path) -> None:
+    # A CI-wired `pnpm -C foo test` whose package.json is invalid JSON must not
+    # crash the gate: _scripts_of swallows the decode error and treats it as no
+    # scripts, so the chain simply stops there.
+    root = _root(tmp_path, {}, "jobs:\n  foo:\n    steps:\n      - run: pnpm -C foo test\n")
+    (root / "foo").mkdir()
+    (root / "foo" / "package.json").write_text("{not json", encoding="utf-8")
+    assert check_ci.check(root) == []
+
+
+def test_delegation_to_missing_script_does_not_crash(tmp_path: Path) -> None:
+    # A CI-wired `pnpm -C foo test` where foo/package.json has no `test` script:
+    # _expand records the pair then returns (value is None) without crashing.
+    root = _root(tmp_path, {}, "jobs:\n  foo:\n    steps:\n      - run: pnpm -C foo test\n")
+    _write_pkg(root / "foo", {"build": "echo noop"})
+    assert check_ci.check(root) == []
+
+
 def test_main_reports_missing_and_exits_1(tmp_path: Path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(check_ci, "ROOT", tmp_path)
     _root(
         tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
+        {"test:node": "bash node/scripts/test.sh"},
         "jobs:\n  lint:\n    steps: []\n",
     )
     assert check_ci.main() == 1
-    assert "scripts/run/test_ts.sh" in capsys.readouterr().err
+    assert "node/scripts/test.sh" in capsys.readouterr().err
 
 
 def test_main_reports_missing_delegation_and_exits_1(tmp_path: Path, monkeypatch, capsys) -> None:
@@ -171,21 +223,32 @@ def test_main_reports_missing_delegation_and_exits_1(tmp_path: Path, monkeypatch
     assert "scripts/run/test_browser.sh" not in err
 
 
+def test_main_reports_missing_subpackage_and_exits_1(tmp_path: Path, monkeypatch, capsys) -> None:
+    # A subpackage test:* detached from CI names the package in the error.
+    monkeypatch.setattr(check_ci, "ROOT", tmp_path)
+    root = _root(tmp_path, {}, "jobs:\n  lint:\n    steps: []\n")
+    _write_pkg(root / "browser", {"test:unit": "vitest run"})
+    assert check_ci.main() == 1
+    err = capsys.readouterr().err
+    assert "`browser` package" in err
+    assert "test:unit" in err
+
+
 def test_main_all_wired_exits_0(tmp_path: Path, monkeypatch, capsys) -> None:
     monkeypatch.setattr(check_ci, "ROOT", tmp_path)
     _root(
         tmp_path,
-        {"test:ts": "bash scripts/run/test_ts.sh"},
-        "jobs:\n  node:\n    steps:\n      - run: bash scripts/run/test_ts.sh\n",
+        {"test:node": "bash node/scripts/test.sh"},
+        "jobs:\n  node:\n    steps:\n      - run: bash node/scripts/test.sh\n",
     )
     assert check_ci.main() == 0
-    assert "all wired" in capsys.readouterr().out
+    assert "wired into ci.yml" in capsys.readouterr().out
 
 
 class TestMainGuard:
     """The process exit code is what CI consumes; pin it through runpy so the
     `sys.exit(main())` line is covered and a regression that drops the exit code
-    fails the gate. The real repo has every root test wired, so the guard exits 0."""
+    fails the gate. The real repo has every test wired, so the guard exits 0."""
 
     def test_module_exit_code_is_zero_on_real_repo(self, monkeypatch):
         script = str(Path(check_ci.__file__).resolve())

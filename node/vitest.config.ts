@@ -2,7 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["test/native/**/*.test.ts"],
+    include: ["test/**/*.test.ts"],
     // Stray profraw outside target/ means the coverage chain did not take
     // effect; the hook deletes and fails at both ends of the run.
     globalSetup: ["./test/global-drain-profraw.ts"],

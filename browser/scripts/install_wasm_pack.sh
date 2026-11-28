@@ -6,7 +6,7 @@
 # Why not pin: same policy as install_binaryen.sh — always latest, fix
 # forward on a real break (dependency-upgrade spec).
 #
-# Usage: scripts/install_wasm_pack.sh
+# Usage: browser/scripts/install_wasm_pack.sh
 # In CI, the install dir is also appended to $GITHUB_PATH when present.
 set -euo pipefail
 

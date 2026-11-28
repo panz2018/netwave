@@ -4,7 +4,7 @@
  * the single source of spellings; if core renames a variant this test trips,
  * which is its job as a contract tripwire, not hand-copied drift. */
 import { describe, expect, it } from "vitest";
-import { FrequencyUnit, frequencyUnits } from "../../src/index.node.ts";
+import { FrequencyUnit, frequencyUnits } from "../src/index.node.ts";
 
 const CANONICAL = ["Hz", "kHz", "MHz", "GHz", "THz"];
 

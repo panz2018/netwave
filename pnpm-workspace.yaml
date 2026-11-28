@@ -1,5 +1,6 @@
 packages:
   - browser
+  - node
   - typescript
 allowBuilds:
   esbuild: true

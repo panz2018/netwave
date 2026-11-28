@@ -99,9 +99,9 @@ class TestConfigSuffixes:
         assert f"{relpath}:1" in capsys.readouterr().out
 
     def test_marker_in_ts_comment_is_red(self, tmp_path, capsys):
-        _write(tmp_path, "typescript/src/index.ts", "// " + "LL-050 glue link", "export {};")
+        _write(tmp_path, "node/src/index.node.ts", "// " + "LL-050 glue link", "export {};")
         assert _scan(tmp_path) == 1
-        assert "typescript/src/index.ts:1" in capsys.readouterr().out
+        assert "node/src/index.node.ts:1" in capsys.readouterr().out
 
 
 class TestFileLevelExemptions:

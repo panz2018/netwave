@@ -1,9 +1,10 @@
-/** exports structure smoke test (task 1.5 acceptance + no-`export *`). */
+/** Published-package structure contract: exports conditions, subpaths, merged
+ * dist artifacts, engines. Reads package.json + the built dist/ (run after
+ * build). The node shell's source hygiene lives in node/test/public-api.test.ts. */
 import { existsSync, readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-const pkg = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
 
 describe("exports conditional dispatch", () => {
   it("node condition resolves to the napi shells (ESM + CJS)", () => {
@@ -34,7 +35,7 @@ describe("exports conditional dispatch", () => {
       "index.d.mts",
     ];
     for (const name of artifacts) {
-      expect(existsSync(new URL(`../../dist/${name}`, import.meta.url)), name).toBe(true);
+      expect(existsSync(new URL(`../dist/${name}`, import.meta.url)), name).toBe(true);
     }
     const targets = [
       pkg.exports["."].types,
@@ -46,7 +47,7 @@ describe("exports conditional dispatch", () => {
       pkg.exports["./worker"],
     ];
     for (const target of targets) {
-      expect(existsSync(new URL(`../../${target}`, import.meta.url)), target).toBe(true);
+      expect(existsSync(new URL(`../${target}`, import.meta.url)), target).toBe(true);
     }
   });
 
@@ -58,28 +59,5 @@ describe("exports conditional dispatch", () => {
     // frozen-lockfile install.
     expect(pkg.optionalDependencies).toBeUndefined();
     expect(JSON.stringify(pkg)).not.toContain("umd");
-  });
-});
-
-describe("tree-shaking: entries forbid export *", () => {
-  // Only the node shell lives in this package now; the browser shell and
-  // worker are built by netwave-browser (its own tests cover them) and merged
-  // into dist/ as artifacts.
-  const entries = ["index.node.ts"];
-  for (const name of entries) {
-    it(`${name} has no export *`, () => {
-      const src = readFileSync(new URL(`../../src/${name}`, import.meta.url), "utf8");
-      // Strip line comments before matching so prose like "no export *"
-      // does not trigger a false positive.
-      const code = src.replace(/\/\/.*$/gm, "");
-      expect(code).not.toMatch(/export\s*\*/);
-    });
-  }
-});
-
-describe("node environment resolves to the napi shell", () => {
-  it("the node-condition shell exists in the source tree (runtime check in native.roundtrip)", () => {
-    const shell = fileURLToPath(new URL("../../src/index.node.ts", import.meta.url));
-    expect(readFileSync(shell, "utf8")).toContain("export { Frequency");
   });
 });

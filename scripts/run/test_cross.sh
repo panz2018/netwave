@@ -2,9 +2,9 @@
 # Cross-binding test entry: four-end dump + grading + cross-end vocabulary
 # gates. Single source of truth for cross-binding test command details — local
 # `pnpm test:cross` and the CI node job both call this file, so parameters
-# cannot drift apart. The napi/browser glues are built by test_ts.sh (probed
-# here, never rebuilt); the python glue has no builder in this job, so this
-# entry builds it via python/scripts/build.sh before dumping.
+# cannot drift apart. The napi/browser glues are built by their own test entries
+# (probed here, never rebuilt); the python glue has no builder in this job, so
+# this entry builds it via python/scripts/build.sh before dumping.
 #
 # Stages, in order: tool probes -> artifact probes -> build -> dump (core /
 # python / node / browser) -> grading. Every probe runs before any dump so a
@@ -36,13 +36,13 @@ if ! ls -d "$pw_cache"/chromium* >/dev/null 2>&1; then
 fi
 
 # --- Stage 2: artifact probes ----------------------------------------------
-# The node/browser ends dump from glues test_ts.sh built; this entry never
-# rebuilds them (build logic lives once in scripts/run/test_ts.sh for napi,
+# The node/browser ends dump from glues their own test entries built; this entry
+# never rebuilds them (build logic lives once in node/scripts/test.sh for napi,
 # browser/scripts/test.sh / pnpm -C browser build for the browser). Missing
 # artifacts print the command that produces them.
 
-if ! ls typescript/dist/index.node.mjs typescript/dist/index.*.node >/dev/null 2>&1; then
-  echo "napi glue missing under typescript/dist/ — build it with: pnpm test:ts" >&2
+if ! ls node/dist/index.node.mjs node/dist/index.*.node >/dev/null 2>&1; then
+  echo "napi glue missing under node/dist/ — build it with: pnpm test:node" >&2
   exit 1
 fi
 if [ ! -f browser/dist/wasm/netwave_browser_bg.wasm ]; then
@@ -52,8 +52,8 @@ fi
 
 # --- Stage 3: build --------------------------------------------------------
 # The python glue has no builder in this job (unlike napi/browser, which
-# test_ts.sh built), so build it here via its single-source entry before the
-# dump. uv was probed above; build.sh re-probes it and never auto-installs.
+# their test entries built), so build it here via its single-source entry before
+# the dump. uv was probed above; build.sh re-probes it and never auto-installs.
 bash python/scripts/build.sh
 
 # --- Stage 4: four-end dump ------------------------------------------------
@@ -65,7 +65,7 @@ bash python/scripts/build.sh
 export LLVM_PROFILE_FILE=/dev/null
 cargo run -q -p netwave --example dump oracle/tmp
 uv run --project python python python/scripts/dump.py oracle/tmp
-node typescript/scripts/dump.node.mjs oracle/tmp
+node node/scripts/dump.mjs oracle/tmp
 node browser/scripts/dump.mjs oracle/tmp
 
 # --- Stage 5: grading + cross-end gates ------------------------------------

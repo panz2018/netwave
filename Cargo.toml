@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["core", "python", "browser", "typescript/native"]
+members = ["core", "python", "browser", "node"]
 
 # Release profile: LTO for wasm binary size.
 [profile.release]

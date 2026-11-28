@@ -1,10 +1,10 @@
 // tsdown config: compiles the node shell in src/ into dist/ (ESM + CJS +
 // dts). The generated napi glue is never bundled — it is a build artifact of
 // the Rust pipeline and stays external. The browser shell, worker, standalone
-// and wasm assets are NOT built here: the netwave-browser package produces them
-// and merge_browser.mjs copies them into dist/ at build time. publish_shell.mjs
-// rewrites the "../dist/" glue specifiers to "./" after this build (it stays a
-// specifier-rewriter, never a copier).
+// and wasm assets are NOT built here: the netwave-browser package owns them, and
+// the netwave publish shell (typescript/) merges both ends into its own dist at
+// publish time. postbuild.mjs rewrites the "../dist/" glue specifiers to "./"
+// after this build (it stays a specifier-rewriter, never a copier).
 import { defineConfig } from "tsdown";
 
 // Relative specifiers of the generated napi glue (kept external).

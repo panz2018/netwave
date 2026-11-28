@@ -11,12 +11,12 @@ a string literal in a binding source is a hand-copy that can silently drift
 from core, so this gate fails the build on any occurrence.
 
 Scanned (binding source only):
-    python/src, python/netwave, python/scripts, typescript/src
+    python/src, python/netwave, python/scripts, node/src
 
 Exempt by design:
     - build artifacts (.pyi / .d.ts / generated glue): generated, not
       hand-copied — they legitimately contain the names
-    - test directories (python/tests, typescript/test): tests assert the
+    - test directories (python/tests, node/test): tests assert the
       contract with independent literals on purpose (tripwires); a core
       rename SHOULD turn them red, so they are not the drift surface
 
@@ -39,7 +39,7 @@ QUOTE = "\"'`"
 PATTERN = re.compile(rf"[{QUOTE}](?:{'|'.join(UNITS)})[{QUOTE}]")
 
 # Directories whose sources are scanned for hand-copied vocabulary.
-SCAN_DIRS = ("python/src", "python/netwave", "python/scripts", "typescript/src")
+SCAN_DIRS = ("python/src", "python/netwave", "python/scripts", "node/src")
 # Extensions that are binding source (generated .pyi/.d.ts are excluded).
 SOURCE_SUFFIXES = (".rs", ".py", ".ts", ".mts", ".cts", ".mjs", ".cjs", ".js")
 

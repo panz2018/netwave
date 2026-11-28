@@ -7,7 +7,7 @@
  * implementation. A profraw outside `target/` proves the coverage chain did
  * not take effect, so the run deletes the strays and fails.
  *
- * The scan root is this project (`typescript/`): whoever produces the file
+ * The scan root is this project (`node/`): whoever produces the file
  * cleans it. Requires `python3` on PATH (preinstalled on CI runners; on
  * Windows locally, install Python).
  */
@@ -19,7 +19,7 @@ const REPO_ROOT = fileURLToPath(new URL("../..", import.meta.url));
 const CLI = "scripts/run/clean_stray_profraw.py";
 
 function drainAndReport(phase: string): void {
-  const proc = spawnSync("python3", [CLI, "typescript"], {
+  const proc = spawnSync("python3", [CLI, "node"], {
     cwd: REPO_ROOT,
     encoding: "utf8",
   });

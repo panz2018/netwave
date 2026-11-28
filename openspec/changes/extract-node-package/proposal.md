@@ -106,8 +106,16 @@ node 绑定目前仍寄生在 `typescript/` 里（napi crate 住 `typescript/nat
 - `dist-flat-suffix`：发布包 dist 保持平铺 + node/browser 文件后缀（vite 实证主流），不改子文件夹。
 - `typecheck-name`：三端类型检查命令统一命名 `typecheck`；typescript 的 any-扫描亦叫 `typecheck`
   （每包内唯一，无就地混淆）。
-- `test-package-gate`：根新增 `test:package`（delegation 到 typescript 的 build+typecheck），
-  使 `check_ci.py` 盯住发布壳质检，防漂移。
+- `check-ci-all-packages`：扩大 `check_ci.py` 闸门口径——每个 package.json（根 +
+  browser/node/typescript）里的 `test:*` 脚本 MUST 在 CI 直接出现或被某个已接进 CI 的命令调用，
+  取代原"只盯根 test:*"。typescript 的发布壳质检因此放自己包内（`pnpm -C typescript test`），
+  根不再为它单开 `test:package`（该名只覆盖 npm 发布壳、不含 python/rust 包，名不副实）。
+- `typescript-vitest`：typescript 加 vitest（devDep + 无 coverage 的 vitest.config.ts），
+  `test:unit` 跑发布包结构契约测试；因测产物不测源码，不带 --coverage、不进 coverage-sink 闸门。
+- `exports-test-home`：包结构契约测试（exports 条件映射、standalone/worker 子路径、合并产物
+  存在性、engines/no-UMD）归 `typescript/test/exports.test.ts`（测真实发布产物）。
+- `public-api-test`：node 源码卫生断言（`index.node.ts` 无 `export *`、导出公开名字）单独成
+  `node/test/public-api.test.ts`（原 exports.test.ts 中读 src/index.node.ts 的两条）。
 - `browser-unit-on-node-step`：「node 上跑 browser unit suite」从 test_ts.sh 拿出，作为 CI node
   job 的独立 step（`pnpm -C browser test:unit`），不进任何 test.sh。
 - `postbuild-explicit`：node 路径改写脚本命名 `node/scripts/postbuild.mjs`，在 `build:release`

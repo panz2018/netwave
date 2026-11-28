@@ -19,9 +19,9 @@ CARGO_FILES = [
     "core/Cargo.toml",
     "python/Cargo.toml",
     "browser/Cargo.toml",
-    "typescript/native/Cargo.toml",
+    "node/Cargo.toml",
 ]
-JSON_FILES = ["browser/package.json", "typescript/package.json"]
+JSON_FILES = ["browser/package.json", "node/package.json", "typescript/package.json"]
 TOML_FILES = ["python/pyproject.toml"]
 
 LICENSE_LINE = re.compile(r'^license\s*=\s*"([^"]+)"', re.MULTILINE)

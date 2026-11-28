@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
-import { Frequency, Touchstone } from "../../src/index.node.ts";
+import { Frequency, Touchstone } from "../src/index.node.ts";
 
 const S1P = `! comment one
 # GHZ S RI R 50

@@ -2,7 +2,7 @@
  * constant. Expected value is an independent literal (SI exact; exact
  * constants never ride manifest tolerances — bit-exact). */
 import { describe, expect, it } from "vitest";
-import { SPEED_OF_LIGHT } from "../../src/index.node.ts";
+import { SPEED_OF_LIGHT } from "../src/index.node.ts";
 
 /** The f64 bytes of a value (little-endian), for bit-level comparison. */
 const f64Bytes = (v: number): number[] => {

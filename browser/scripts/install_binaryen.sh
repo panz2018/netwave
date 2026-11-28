@@ -7,7 +7,7 @@
 # compatibility the build fails loudly and we fix it then
 # (dependency-upgrade spec: latest by default, roll back only on a real bug).
 #
-# Usage: scripts/install_binaryen.sh
+# Usage: browser/scripts/install_binaryen.sh
 # In CI, the install dir is also appended to $GITHUB_PATH when present.
 set -euo pipefail
 

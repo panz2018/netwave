@@ -40,9 +40,10 @@ Plan/         Unexecuted planning docs only; lifecycle rules live in
   collection). Each report is graded independently by
   `scripts/coverage_gate.py`. The rust chain is carried by
   `scripts/run/test_rs.sh`, the python chain by `python/scripts/test.sh`, and the
-  typescript chain (wasm build + native glue coverage + typecheck + dts any +
-  wasm suite) by `scripts/run/test_ts.sh` (local `pnpm test:rs` / `pnpm test:py` /
-  `pnpm test:ts` and the matching CI job call the same file).
+  node chain (native glue coverage + typecheck) by `node/scripts/test.sh` (local
+  `pnpm test:rs` / `pnpm test:py` / `pnpm test:node` and the matching CI job call
+  the same file). The publish shell's structure QC lives in its own package
+  (`pnpm -C typescript test`).
 - **Cross-binding compare**: `pnpm test:cross` dumps all four ends into
   `oracle/tmp/` and `oracle/compare_cross.py` verifies them (native ends
   bit-exact, wasm within manifest tolerance, plus an anti-tautology
@@ -66,11 +67,9 @@ pnpm test:py                      # Python binding tests + rust glue coverage
                                     # (python/scripts/test.sh; needs cargo-llvm-cov + uv;
                                     # first run compiles maturin — for a fast loop use
                                     # `(cd python && uv run pytest)`, run test:py before commit)
-pnpm test:ts                      # typescript tests: browser build + native glue
-                                    # coverage + typecheck + dts any + node suite
-                                    # (scripts/run/test_ts.sh; needs cargo-llvm-cov +
-                                    # wasm-pack + binaryen + wasm32 target)
-pnpm -C typescript build:native   # napi .node addon (+ merge browser dist)
+pnpm test:node                    # node binding tests: native glue coverage + typecheck
+                                    # (node/scripts/test.sh; needs cargo-llvm-cov)
+pnpm -C node build:release        # napi .node addon (node package, release)
 pnpm -C browser build             # wasm-bindgen artifacts (browser package)
 uv sync --project python          # Python env (uv)
 (cd python && uv run maturin develop)  # required after touching core
@@ -81,7 +80,7 @@ pnpm test:browser                 # browser tests: instrumented wasm build + nod
 pnpm test:cross                   # four-end dump + compare
                                     # (scripts/run/test_cross.sh; needs uv; builds the
                                     # python glue itself, requires napi/wasm artifacts —
-                                    # run pnpm test:ts first)
+                                    # run pnpm test:node and pnpm -C browser build first)
 ```
 
 ## Development workflow

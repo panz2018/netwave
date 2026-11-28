@@ -6,7 +6,7 @@
  * written value (independent channel, ironclad rule 2). Reclamation is
  * `drop()`. */
 import { describe, expect, it } from "vitest";
-import { Frequency, Touchstone } from "../../src/index.node.ts";
+import { Frequency, Touchstone } from "../src/index.node.ts";
 
 // 1-port S = 0.5+0.25j, z0 = 50 (independent literals, not reused output).
 const F = [1.0];
@@ -60,7 +60,7 @@ describe("native roundtrip", () => {
     const { createRequire } = await import("node:module");
     const require = createRequire(import.meta.url);
     // The CJS twin is a tsdown build artifact (dist/), not a source file.
-    const cjs = require("../../dist/index.node.cjs");
+    const cjs = require("../dist/index.node.cjs");
     const f = cjs.Frequency.fromF(F, "GHz");
     const ts = cjs.Touchstone.fromData(f, S0, Z0, "S");
     const view = ts.s;

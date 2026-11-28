@@ -37,7 +37,7 @@ CANONICAL = {
 # vocabulary enums as build-time generated values (a const object + type alias),
 # not a wasm export, so its members are read from values.generated.d.mts.
 PYI = ROOT / "python" / "netwave" / "_netwave.pyi"
-NODE_DTS = ROOT / "typescript" / "dist" / "index.node.generated.d.mts"
+NODE_DTS = ROOT / "node" / "dist" / "index.node.generated.d.mts"
 BROWSER_VALUES = ROOT / "browser" / "dist" / "values.generated.d.mts"
 
 

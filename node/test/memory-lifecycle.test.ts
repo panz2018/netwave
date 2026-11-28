@@ -7,9 +7,9 @@
 // These tests assign a wrapper to a variable and then null it on purpose:
 // the variable's ONLY job is to be a GC root (write-only by design), so the
 // linter's "unused" is a false positive here — the reference is the test.
-/** biome-ignore-all lint/correctness/noUnusedVariables: GC-root variable, write-only by design */
+/** biome-ignore-all lint/correctness/noUnusedVariables:       GC-root variable, write-only by design */
 import { describe, expect, it } from "vitest";
-import { Frequency, FrequencyUnit, liveCount } from "../../dist/index.node.generated.mjs";
+import { Frequency, FrequencyUnit, liveCount } from "../dist/index.node.generated.mjs";
 
 // Force a major GC and let the napi cleanup finalizer drain: the finalizer
 // runs during GC cleanup, delivered on a later task, so yield.
