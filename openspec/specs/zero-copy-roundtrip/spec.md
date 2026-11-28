@@ -81,7 +81,7 @@ core 持有的缓冲是同一块内存，视图改写对 core 立即可见。这
 跨平台）MUST 用相对容差（引用 manifest key `core_tol`，manifest 位于
 `oracle/manifest.json`）。dump 产物 MUST 按分层布局写入
 `oracle/tmp/<end>/<sample>/<field>.bin`。dump 脚本 MUST 按端自我完整：node 端
-住 `typescript/scripts/dump.node.mjs`，browser 端住 `browser/scripts/dump.mjs`。
+住 `node/scripts/dump.mjs`，browser 端住 `browser/scripts/dump.mjs`。
 浏览器端 dump MUST 经真浏览器 harness（playwright + Chromium：静态服务器挂
 `browser/dist/` 与 `oracle/samples/`，经 File 上传喂真壳 `fromFile`、经壳 getter
 `s`/`z0`/`version` 取主数据回传落盘）执行，MUST NOT 以 node 伪造 worker 作用域
