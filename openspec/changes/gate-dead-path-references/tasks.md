@@ -116,3 +116,6 @@
       「apply 末尾体检与升级预授权」消化所报 LAG（升级 + 全闸门 + 四端对拍，含全局
       CLI/直装工具的机器级升级；登记回退不阻塞），消化后复跑至退出码 0。
       验证: `pnpm check:outdated` 绿
+- [ ] 5.9 `skip-archive-health-check`：归档时跳过 health-check spec 的 archive 态全项目
+      体检（人工裁决 2026-11-28）；apply 态被触碰文件体检（5.5）照常执行，不受本条影响。
+      验证: 归档时确认未执行 archive 态体检且 apply 态体检记录在案

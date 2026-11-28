@@ -127,3 +127,5 @@ governance 元规则段，不新造能力目录。）
 - `锚点措辞改闸门判卷`：`openspec/config.yaml` 两条锚点措辞改为"完成 = 闸门 exit 0"。
 - `check:meta 接线位次`：`check_dead_paths.py` 接在 `check_comments.py` 之后、
   `check_proposal.py` 之前（同族检查相邻）。
+- `skip-archive-health-check`：本 change 归档时跳过 health-check spec 的 archive 态全项目
+  体检（人工裁决 2026-11-28）；apply 态被触碰文件体检照常执行，不受本裁决影响。
