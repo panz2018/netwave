@@ -234,8 +234,8 @@ Rust/Python snake_case、语言原生协议钩子（`__str__`/`toString`/
 
 #### Scenario: 壳内逻辑即打回
 
-- **WHEN** code-review Standards 轴在 `typescript/src/` 或 `python/netwave/`
-  壳中发现数值换算、状态持有或词汇表
+- **WHEN** code-review Standards 轴在 `node/src/`、`browser/src/` 或
+  `python/netwave/` 壳中发现数值换算、状态持有或词汇表
 - **THEN** 打回，要求下沉 core；能力缺失改 core 绑定段，壳保持零改动
 
 ### Requirement: 铁律十二 API 名字单源，禁别名壳

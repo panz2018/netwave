@@ -22,8 +22,8 @@ THz MUST 入表；Touchstone 文件头是否接受 `THZ` 属解析层约束，�
 
 #### Scenario: 绑定层无手抄词汇
 
-- **WHEN** grep `python/`、`typescript/src/` 源码（排除构建产物 `.pyi`/`.d.ts`
-  与测试目录 `python/tests/`、`typescript/test/`——测试以字面量断言契约属绊线，
+- **WHEN** grep `python/`、`node/src/` 源码（排除构建产物 `.pyi`/`.d.ts`
+  与测试目录 `python/tests/`、`node/test/`——测试以字面量断言契约属绊线，
   core 改名时绊红测试即其职责，非手抄漂移面）
 - **THEN** 无任何单位字符串字面量列表（`"kHz"` 等仅出现在 core、构建期生成物
   与测试绊线）

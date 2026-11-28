@@ -14,7 +14,7 @@
 ### LL-019 触碰 core 后重建全部绑定
 
 - 犯过：未重建即对拍，比到陈旧产物
-- 规则：改 core 后先 `maturin develop` + `pnpm -C typescript build:native`
+- 规则：改 core 后先 `maturin develop` + `pnpm -C node build:debug`
   - `pnpm -C browser build`，再跑任何 cross-binding 比较
 - 复发检测：`pnpm test:cross` 前置于对拍；review 核对重建步骤
 
@@ -84,7 +84,7 @@
   注册表为不存在的自省需求写 downcast 管道，否决）；handle 是
   `number | string`（字符串 = core 模块命名空间，数字 = 实例），禁哨兵值；
   加方法 = 该模块 match 加一臂，worker/壳/types 零改动
-- 复发检测：`typescript/src/netwave.worker.ts` 与 wasm glue `.d.ts` grep 逐动词
+- 复发检测：`browser/src/netwave.worker.ts` 与 wasm glue `.d.ts` grep 逐动词
   入口零命中；worker 往返测试覆盖 `call` 分发（`JsValue` 非 wasm 不可构造，
   分发层原生不可单测）
 

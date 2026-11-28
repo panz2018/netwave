@@ -17,12 +17,12 @@
   （`netwave-{os}-{arch}`）发布时才创建，脚手架期禁列进
   `optionalDependencies`（未发布名破坏 frozen-lockfile）
 - 规则：按上列约束实现；napi 升级后重查旗标
-- 复发检测：`pnpm -C typescript build:native && pnpm -C browser build` + vitest 双套件
+- 复发检测：`pnpm -C node build:debug && pnpm -C browser build` + vitest 双套件
 
 ### LL-024 改 core 后重建 node/wasm
 
 - 犯过：未重建即测试/对拍，比到陈旧产物
-- 规则：`pnpm build:native` + `pnpm -C browser build` 先于任何测试/对拍
+- 规则：`pnpm -C node build:debug` + `pnpm -C browser build` 先于任何测试/对拍
 - 复发检测：`pnpm test:cross` 前置重建
 
 ### LL-025 覆盖率豁免用 v8 ignore 且逐条附理由
@@ -69,6 +69,6 @@
 - 规则：napi 三件套（cli/crate/derive-backend）配对升级；升级后必须
   grep 生成的 mjs 确认枚举名在解构列表内，不能只看 d.ts；组合回归时
   优先保 Rust crate 最新（影响产物），钉死 cli 精确版本（`^` 会漂移）
-- 复发检测：`typescript/test/native/frequency-unit.test.ts` 读
-  `FrequencyUnit.GHz` 即红；`pnpm build:native` 后 grep generated mjs
+- 复发检测：`node/test/frequency-unit.test.ts` 读
+  `FrequencyUnit.GHz` 即红；`pnpm -C node build:debug` 后 grep generated mjs
   枚举名零命中即红

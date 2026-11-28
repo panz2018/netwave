@@ -84,25 +84,27 @@
 - 复发检测：review ci.yml 中 `run:` 含 `(cd`/`[[`/`$'` 等 bash-only 语法且
   无 `shell: bash` 即打回；可门禁化——CI 审查脚本扫 bash-only 构造
 
-### LL-034 tsdown dts 需双 glue 先建
+### LL-034 发布壳合并需双端产物先建
 
 - 犯过：ts-source-rewrite 把 tsdown 挂进 `build:native` 末尾，但 CI node job
   里 `build:native` 跑在 browser 产物构建之前——tsdown dts 生成时 wasm-web glue
   缺失，`index.browser.d.mts` 的 re-export 动词静默退化为 `any`
   （tsdown 只 warn "Module not found, treating as external"，exit 0 不拦）
-- 规则：CI node job 先 `pnpm -C browser build` 再 `build:native`（含 tsdown）——
-  tsdown 构建不变式 = 双 glue（napi + wasm-web）均已落 `dist/`
-- 复发检测：可门禁化——CI 审查 node job 步骤顺序（`pnpm -C browser build` 必须先于
-  build:native）；构建后 grep `dist/index.browser.d.mts` 无 `: any` 即绿
+- 规则：typescript 发布壳的 `merge_dist` 读取 `node/dist` 与 `browser/dist`
+  已构建产物合并进自身 `dist/`——两端产物 MUST 先于合并步骤构建，缺任一端
+  即失败；合并后 dts hub 的 re-export 动词不得退化为 `any`
+- 复发检测：`pnpm -C typescript typecheck`（`check_dts_any.mjs`）grep 合并后
+  dts hub 无 `: any` 即绿；CI typescript 合并步骤前 node/browser 两端 build 已完成
 
 ### LL-036 改完 TS 必跑 typecheck，勿只跑 pnpm check
 
 - 犯过：worker-resident-implementation 改 `tsdown.config.ts` 引入隐式 any
   （`neverBundle` 回调参数缺标注），只跑 `pnpm check` 未跑
   `pnpm -C typescript typecheck` 即提交，靠人工在编辑器里发现 TS7006
-- 规则：`pnpm check` 按设计不含类型门禁（`src/` 壳 import `dist/` 生成
+- 规则：`pnpm check` 按设计不含类型门禁（壳 `src/` import `dist/` 生成
   绑定，须 glue 构建后跑）；本地 glue 常在，改完任何 `.ts`（含
-  `*.config.ts`）当轮必跑 `pnpm -C typescript typecheck`
+  `*.config.ts`）当轮必跑对应包 typecheck（node 壳 `pnpm -C node typecheck`、
+  发布壳 `pnpm -C typescript typecheck`）
 - 复发检测：`tsconfig.json` 的 `include` 已覆盖 `*.ts` 配置文件，
   `tsc --noEmit --listFiles | grep tsdown.config.ts` 命中即证门禁覆盖；
   可门禁化——把 typecheck 加进提交前 hook
@@ -183,7 +185,7 @@
 - 规则：show-env 只在子 shell 内用——用 `bash -c` 把 show-env、构建、
   测试、report 整条链一次跑完，随子 shell 销毁，MUST NOT 在常驻终端
   裸 eval。清缓存 MUST 连 napi/wasm 的独立 target 一起清
-  （`typescript/native/target`、`typescript/wasm/target` 不在根
+  （`node/target`、`browser/target` 不在根
   `cargo clean` 范围，同 python.md LL-023 的 `python/target` 同理）。
   本地测试失败先 `env -i` 干净环境复跑：复跑变绿 = 环境污染非代码问题，
   禁止据脏环境结果对仓库下 bug 结论
