@@ -60,13 +60,26 @@ diff 两侧 `Cargo.toml` 的 `[workspace] members` 与 `[features]` 键差集。
 历史全集一次 `git log` 取回内存做集合查询，不逐 token 调 git（实测全量 0.054s，
 逐 token 调用会退化成秒级 × 命中数）。
 
-### token 识别：扩展名结尾或斜杠结尾
+### token 识别：仅扩展名结尾
 
-路径 token 的识别条件收紧为"以已知文件扩展名结尾"或"以 `/` 结尾表目录"。实测无过滤时
-代码注释里 `m/s`、`re/im`、`1/3` 这类单位与分数全部误红（173 条），加过滤后降到 22。
+路径 token 的识别条件收紧为"以已知文件扩展名结尾"（`.rs`/`.py`/`.ts`/`.mjs`/`.json`/
+`.md`/`.toml`/`.yaml` 等）。实测两阶段：无过滤时代码注释里 `m/s`、`re/im`、`1/3` 这类
+单位与分数全部误红（173 条）；曾考虑加"或 `/` 结尾表目录"分支，但 apply 期实测该分支
+让现行态文档多出 30 条误红（`dist/`、`src/`、`tests/`、`archive/` 这类裸目录泛指只表
+"某类目录"概念、不指向具体文件），故砍掉斜杠分支，只认扩展名结尾（人工裁决 2026-11-28）。
+代价：`typescript/native/` 这类纯目录退役名常驻层抓不到——由 apply 层从 git R/D 推导清单覆盖，
+不靠 token 识别。
 
 替代方案：宽松匹配 + 大 allowlist。否决理由——allowlist 会膨胀成噪声收纳处，
 且每加一条都要人判断，成本转嫁给 review。
+
+### 账本整体豁免扫描
+
+`openspec/specs/lessons-learned/` 不纳入常驻层扫描域。账本条目按设计引用违规旧路径作
+反面证据（实测 9 条命中，如 `docs.md:67` 引用已退役的 `typescript/test/global-drain-profraw.ts`、
+`workflow.md:333` 引用已删的 `Plan/体检-2026-11-15.md`），扫描即逼人或改（销毁证据）或
+逐条 allowlist。与 `check_md.py` 的 DECISION TAG 账本豁免、review 三轴的账本考古豁免同口径
+（人工裁决 2026-11-28）。
 
 ### 相对路径按所在包根解析
 

@@ -10,12 +10,15 @@
 
 - **常驻层** `scripts/check_dead_paths.py`：与任何 change 无关，每次 `pnpm check`
   必跑。扫描域为现行态文档（`openspec/specs/`、各 README、`CONTRIBUTING.md`）与
-  代码注释中的路径 token（token MUST 以真实文件扩展名结尾，或以 `/` 结尾表目录）。
-  判据按文档性质二分：
+  代码注释中的路径 token。被检 token MUST 以真实文件扩展名结尾（`.rs`/`.py`/`.ts`/
+  `.mjs`/`.json`/`.md`/`.toml`/`.yaml` 等）——裸目录泛指（`dist/`、`src/`、`tests/`
+  这类只表"某类目录"概念、不指向具体文件者）MUST NOT 被检，否则误红。判据按文档性质二分：
   - **现行态文档与代码注释**：路径不存在即红——这些文本陈述当前现实。
   - **`Plan/`**：路径不存在且 git 历史（`git log --diff-filter=A`）里出现过即红
     （过时残留）；从未出现过则放行（未来计划文件）。
-  - **目录型 token**：该目录存在，或历史上有该前缀下的文件，即为存在。
+  - **lessons-learned 账本**（`openspec/specs/lessons-learned/`）MUST NOT 被检——
+    账本按设计引用违规旧路径作反面证据，扫描等于销毁证据（与 `check_md.py` DECISION TAG
+    的账本豁免、review 三轴的账本考古豁免同口径）。
   - 例外只收两类：外部仓库路径、构建生成物。MUST 登记在
     `scripts/dead_paths_allowlist.txt`，一行一条附理由；缺理由即红。
 - **apply 层** `scripts/check_proposal.py`：`旧名清零`/`引用归位` 两条锚点的退役清单
@@ -45,6 +48,18 @@
 
 - **WHEN** `Plan/` 某文档把一个 git 历史里存在过、现已消失的路径当现行事实提及
 - **THEN** `pnpm check:meta` 非零退出并报该文件与行号——计划文档不豁免过时残留
+
+#### Scenario: 账本证据引用豁免
+
+- **WHEN** `openspec/specs/lessons-learned/` 某账本条目引用一个已退役的旧路径作反面证据
+- **THEN** `pnpm check:meta` 不报错——账本扫描域整体豁免，改了等于销毁违规证据
+
+#### Scenario: 裸目录泛指不检
+
+- **WHEN** 现行态文档出现 `dist/`、`src/`、`tests/` 这类只表目录类别概念、不以真实
+  文件扩展名结尾的裸目录 token
+- **THEN** `pnpm check:meta` 不因此报错——被检 token MUST 以文件扩展名结尾，
+  目录泛指无具体指向不作判定
 
 #### Scenario: 同名活文件不误红
 

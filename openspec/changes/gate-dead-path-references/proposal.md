@@ -108,7 +108,12 @@ governance 元规则段，不新造能力目录。）
 - `唯一 basename 才查`：短名匹配仅对全仓唯一的旧 basename 生效，通用名不查。
 - `双规则判据`：现行态文档与代码注释用「路径不存在即红」；`Plan/` 用「历史上存在过
   且现已消失即红，从未存在放行」——豁免未来计划、不豁免过时残留。
-- `目录前缀判据`：目录型 token 以"该目录存在，或历史上有该前缀下的文件"为存在判据。
+- `仅扩展名 token 才检`：被检路径 token MUST 以真实文件扩展名结尾；裸目录泛指
+  （`dist/`、`src/`、`tests/`）不检——实测「或 `/` 结尾」分支产生 30 条误红（人工裁决
+  2026-11-28，取代原「目录前缀判据」；纯目录退役名由 apply 层从 git R/D 推导覆盖）。
+- `账本证据豁免`：`openspec/specs/lessons-learned/` 整体不扫——账本按设计引用违规旧路径
+  作反面证据，扫描即销毁证据（与 `check_md.py` DECISION TAG 账本豁免、review 三轴账本
+  考古豁免同口径；人工裁决 2026-11-28）。
 - `常驻死引用闸门`：新增 `scripts/check_dead_paths.py`，接进 `pnpm check:meta`，
   与任何 change 无关、每次提交必跑。
 - `脚本名大白话`：新脚本命名 `check_dead_paths.py`（dead path 为 Linux/Sphinx 生态

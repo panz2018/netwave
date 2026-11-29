@@ -7,8 +7,9 @@
       非零退出且报错含该文件与行号。验证: `pnpm check:py` 红（模块未实现）
 - [ ] 1.2 GREEN：落地 `常驻死引用闸门`——新建 `scripts/check_dead_paths.py`，实现现行态文档
       （`openspec/specs/`、各 README、`CONTRIBUTING.md`）与代码注释的路径 token 扫描，
-      落地 `双规则判据`（现行态用存在性、`Plan/` 用 git 历史判"曾存在已消失"）与
-      `目录前缀判据`（目录 token 按"该目录存在或历史上有其下文件"判）。验证: `pnpm check:py` 绿
+      落地 `双规则判据`（现行态用存在性、`Plan/` 用 git 历史判"曾存在已消失"）、
+      `仅扩展名 token 才检`（被检 token MUST 以真实文件扩展名结尾，裸目录泛指不检）与
+      `账本证据豁免`（`openspec/specs/lessons-learned/` 整体不扫）。验证: `pnpm check:py` 绿
 - [ ] 1.3 落地 `脚本名大白话`：确认新脚本名为 `scripts/check_dead_paths.py`、
       例外清单为 `scripts/dead_paths_allowlist.txt`，命名与既有 `check_<对象>.py` 家族一致。
       验证: `pnpm check:py` 绿
