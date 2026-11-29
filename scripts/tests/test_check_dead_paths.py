@@ -181,6 +181,13 @@ def test_iter_files_skips_md_named_directory(tmp_path):
     assert list(g._iter_files(tmp_path)) == []
 
 
+def test_iter_files_skips_code_named_directory(tmp_path):
+    # A directory whose name ends in a code suffix (e.g. vitest's
+    # failure-screenshots/<name>.test.ts) must not be yielded as a code file.
+    (tmp_path / "weird.ts").mkdir(parents=True)
+    assert list(g._iter_files(tmp_path)) == []
+
+
 # --- main guard --------------------------------------------------------------------
 
 
