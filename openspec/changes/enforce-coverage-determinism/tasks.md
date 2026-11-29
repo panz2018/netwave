@@ -28,5 +28,8 @@
 - [ ] 2.6 `三态时效`：扫 `openspec/specs/` 全目录，产出更新/新增/退役结论留痕。
       验证: `pnpm check` 绿
 - [ ] 2.7 `Plan/`：本 change 结论不涉及 `Plan/`，记「不适用」。验证: `pnpm check` 绿
-- [ ] 2.8 `check:outdated`：跑 `pnpm check:outdated` 并消化所报 LAG。
+- [ ] 2.8 `skip-archive-health-check`：归档时跳过 health-check spec 的 archive 态
+      全项目体检（人工裁决 2026-11-29）；apply 态被触碰文件体检（2.4）照常执行。
+      验证: 归档时确认未执行 archive 态体检且 apply 态体检记录在案
+- [ ] 2.9 `check:outdated`：跑 `pnpm check:outdated` 并消化所报 LAG。
       验证: `pnpm check:outdated` 绿

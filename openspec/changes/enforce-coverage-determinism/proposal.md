@@ -68,3 +68,6 @@
 - `不配机器闸门`：本元规则不配 exit 0 脚本，无法用固定词表判定覆盖率来源。
 - `新增LL-116`：同根陷阱记入 `lessons-learned/ci.md` 分片 + INDEX，复发检测 =
   干净克隆跑 `pnpm check`。
+- `skip-archive-health-check`：归档时跳过 health-check spec 的 archive 态全项目
+  体检（人工裁决 2026-11-29）；apply 态被触碰文件体检（任务 2.4）照常执行，不受
+  本条影响。
