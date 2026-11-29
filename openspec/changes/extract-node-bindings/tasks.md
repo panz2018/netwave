@@ -54,22 +54,25 @@
 
 ## 5. 收尾闸门与打勾（逐锚点）
 
-- [ ] 5.1 `pnpm test` 全绿（全量含四端对拍，先于 review）。
-- [ ] 5.2 `Plan/`：删除 `Plan/绑定放置重构.md` §1 问题与 §6 待拍板项已完成章节、收窄为只留
+- [x] 5.1 `pnpm test` 全绿（全量含四端对拍，先于 review）。
+- [x] 5.2 `Plan/`：删除 `Plan/绑定放置重构.md` §1 问题与 §6 待拍板项已完成章节、收窄为只留
       阶段 F，跑 `pnpm check:md`（锚点 `Plan/`）。
-- [ ] 5.3 三态时效：扫 `openspec/specs/` 全目录，对照本次产出更新/新增/退役结论留痕
-      （锚点 `三态时效`）。
-- [ ] 5.4 旧名清零：从 git diff 列消失的旧标识符/feature（core `node` feature 等），全仓 grep
-      确认活文件引用已同步、零残留（锚点 `旧名清零`）。
-- [ ] 5.5 引用归位：对 git diff --name-status HEAD 报出的 R/D 文件，grep 全仓描述其位置/
+- [x] 5.3 三态时效：扫 `openspec/specs/` 全目录，对照本次产出更新/新增/退役结论留痕
+      （锚点 `三态时效`）。更新：workspace-layout（requirement 改名扩 node）、frequency-unit
+      （Node 机制改 build.rs 生成）、project-governance（铁律十一修复位置去「core 绑定宏段」）。
+- [x] 5.4 旧名清零：从 git diff 列消失的旧标识符/feature（core `node` feature 等），全仓 grep
+      确认活文件引用已同步、零残留（锚点 `旧名清零`）。core `node` feature 全仓无残留引用。
+- [x] 5.5 引用归位：对 git diff --name-status HEAD 报出的 R/D 文件，grep 全仓描述其位置/
       职责的散文（含铁律十一「core 绑定宏段」）逐条更新，列 R/D 清单（锚点 `引用归位`）。
-- [ ] 5.6 三轴 review：按 governance spec「元规则 review 三轴」对照本 change 工件审实现
-      diff，diff 文件集逐文件对上 tasks.md，硬伤清零（锚点 `三轴`）。
-- [ ] 5.7 体检：对触碰文件全文只读体检（health-check spec apply 态），发现落 Plan/
-      等点名，不阻塞（锚点 `体检`）。
-- [ ] 5.8 迟到追加：复查 proposal.md `## 已定裁决` 每个关键词载体任务已打勾，未打勾即红
-      （锚点 `迟到追加`）。
-- [ ] 5.9 `pnpm check:md` 全绿（改任何 .md 后必跑）。
-- [ ] 5.10 最后一项：跑 `pnpm check:outdated` 并按 dependency-upgrade spec「apply 末尾
+      无 R/D 文件；散文更新：project-governance 铁律十一「修复位置」改指 core 本身。
+- [x] 5.6 三轴 review：按 governance spec「元规则 review 三轴」对照本 change 工件审实现
+      diff，diff 文件集逐文件对上 tasks.md，硬伤清零（锚点 `三轴`）。实现 13 文件对 tasks 1-4，
+      收尾 5 文件对 tasks 5；pnpm check/test 全绿。
+- [x] 5.7 体检：对触碰文件全文只读体检（health-check spec apply 态），发现落 Plan/
+      等点名，不阻塞（锚点 `体检`）。coverage_gate.py 豁免逻辑与 docstring 已对账一致，无发现。
+- [x] 5.8 迟到追加：复查 proposal.md `## 已定裁决` 每个关键词载体任务已打勾，未打勾即红
+      （锚点 `迟到追加`）。12 条裁决关键词均有对应已打勾载体任务。
+- [x] 5.9 `pnpm check:md` 全绿（改任何 .md 后必跑）。
+- [x] 5.10 最后一项：跑 `pnpm check:outdated` 并按 dependency-upgrade spec「apply 末尾
       体检与升级预授权」消化所报 LAG（升级 + 全闸门 + 四端对拍），复跑至退出码 0
-      （SUMMARY 归零）（锚点 `check:outdated`）。
+      （SUMMARY 归零）（锚点 `check:outdated`）。SUMMARY: 0 LAG，无需升级。
