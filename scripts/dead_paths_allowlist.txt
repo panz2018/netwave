@@ -12,6 +12,8 @@ skrf/network.py # external: scikit-rf internal module path, lives in the skrf pa
 netwave/_netwave/__init__.pyi # generated: pyo3-stub-gen output relocated by stub_gen, not committed
 netwave/_netwave.pyi # generated: pyo3-stub-gen single-file stub produced at build time
 OUT_DIR/enums.rs # generated: cargo build-script output path, exists only under target/ at compile time
+coverage/coverage-*.json # generated: coverage reports written by test runs, gitignored and absent on a fresh checkout
+*values.generated.mjs # generated: gen_values.mjs output under each package's dist/, gitignored and absent on a fresh checkout
 
 # planned: future files a live spec deliberately describes but has not built yet
 oracle/gen_golden.py # planned: oracle golden generator, ci-matrix spec marks it "另行立项，不在本变更"
