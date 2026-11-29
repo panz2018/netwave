@@ -311,14 +311,13 @@ browser rust 覆盖率链），且 MUST `set -euo pipefail` 并纳入 `pnpm test
 #### Scenario: typescript 发布壳质检经包内 test 受守卫
 
 - **WHEN** typescript/package.json 的 `test`（build+test:unit+typecheck）被 ci.yml 调用
-- **THEN** check_ci.py 通过；根 package.json 不再为发布壳质检单设 `test:package`
+- **THEN** check_ci.py 通过；发布壳质检的守卫面来自该包 package.json 自身的 `test` 脚本
 
 #### Scenario: 旧 typescript 级规则退役不误报
 
-- **WHEN** node job 改调 `node/scripts/test.sh` 后 ci.yml 不再出现
-  `typescript test:native` 字面
-- **THEN** `check_ci.py` 不再因该字面缺失而报错——typescript 级旧规则已退役，
-  改由全包 package.json 映射判定
+- **WHEN** `check_ci.py` 判定某条 `test:*` 是否已接进 CI
+- **THEN** 判据是该脚本能否从 ci.yml 的调用链到达（逐字出现或被已接进 CI 的命令调用），
+  与 ci.yml 里是否残留任何历史命令字面无关
 
 ### Requirement: Rust 质量闸门
 

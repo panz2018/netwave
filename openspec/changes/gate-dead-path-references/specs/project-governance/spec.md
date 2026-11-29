@@ -22,8 +22,8 @@
   - 例外只收三类：外部仓库路径、构建生成物、spec 有意描述的未来文件（`planned`）。
     MUST 登记在 `scripts/dead_paths_allowlist.txt`，一行一条附理由；缺理由即红。
   - 相对路径判存在时 MUST 依次尝试仓库根、文件所在目录、最近的含 `package.json` 或
-    `Cargo.toml` 的祖先目录——包内/crate 内相对路径（`dist/values.generated.mjs`、
-    `scripts/dump.rs`）真实存在，不解析即误红。
+    `Cargo.toml` 的祖先目录——包内/crate 内相对路径（如 `browser/dist/values.generated.mjs`、
+    `core/scripts/dump.rs`）真实存在，不解析即误红。
 - **apply 层** `scripts/check_proposal.py`：`旧名清零`/`引用归位` 两条锚点的退役清单
   MUST 由脚本从本次 diff 推导——git R/D 路径、这些路径的 basename（仅当该 basename
   在全仓历史中唯一对应被改名者）、`package.json` script 键差集、`Cargo.toml`
@@ -94,7 +94,7 @@
 #### Scenario: crate 内相对路径不误红
 
 - **WHEN** 某 rust 代码注释引用一个 crate 内相对路径（如 `core/scripts/dump.rs` 的
-  注释写 `scripts/dump.rs`），该文件相对其 `Cargo.toml` 祖先真实存在
+  注释以 crate 内相对形式 scripts/dump.rs 引用），该文件相对其 `Cargo.toml` 祖先真实存在
 - **THEN** `pnpm check:meta` 不报错——相对路径按最近的 `package.json`/`Cargo.toml` 祖先解析
 
 #### Scenario: spec 描述的未来文件经 allowlist 放行
