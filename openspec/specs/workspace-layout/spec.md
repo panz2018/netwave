@@ -51,7 +51,7 @@
 - **THEN** napi crate、node TS 壳、node 端测试、node 端测试入口脚本
   （`node/scripts/test.sh`）、node dump 脚本（`node/scripts/dump.mjs`）与本端构建收尾
   脚本均在 `node/` 内，napi 构建产物落 `node/dist/`
-- **AND** `typescript/` 不再持有 node TS 壳、napi crate 或 node 测试
+- **AND** `typescript/` 不含 node TS 壳、napi crate 或 node 测试
 - **AND** `node/` 仅依赖 core，不被 core 反向依赖
 
 #### Scenario: browser 子项目自我完整
@@ -60,10 +60,10 @@
 - **THEN** worker、主线程传输壳、worker 协议类型、浏览器端测试、浏览器端测试入口脚本
   （`browser/scripts/test.sh`）与覆盖率链辅助模块均在 `browser/` 内，wasm 构建产物落
   `browser/dist/`
-- **AND** `typescript/` 不再持有 worker、传输壳或 wasm-bindgen crate
+- **AND** `typescript/` 不含 worker、传输壳或 wasm-bindgen crate
 - **AND** `browser/` 仅依赖 core，不被 core 反向依赖
 
-#### Scenario: typescript 退化为纯发布壳
+#### Scenario: typescript 为纯发布壳
 
 - **WHEN** 检查 `typescript/` 目录内容
 - **THEN** 不含 `src/`、`native/`、node/browser 测试与 tsdown 构建的 TS 源码
@@ -80,9 +80,8 @@
 #### Scenario: node 测试入口不依赖 browser 构建
 
 - **WHEN** 检查 `node/scripts/test.sh`
-- **THEN** 不含 `pnpm -C browser build`——node 壳独立后其 typecheck 只解析 napi glue，
-  不再需要 browser 产物（旧 `test_ts.sh` 因 typescript/src 同时 re-export browser 壳 dts
-  才需先 build browser，node 独立后该前置消失）
+- **THEN** 不含 `pnpm -C browser build`——node 壳的 typecheck 只解析 napi glue dts，
+  不依赖 browser 产物
 
 #### Scenario: 构建顺序 browser 先于 typescript
 
@@ -224,7 +223,7 @@ typescript/dist 的发布副本。
 
 - **WHEN** 检查 `browser/src/` 与 `browser/` 测试目录
 - **THEN** 句柄表、frequency/touchstone dispatch、start 钩子、coverage 驱动
-  入口与句柄表测试均在 `browser/` 内，core 不再持有
+  入口与句柄表测试均在 `browser/` 内，core 不含
 
 #### Scenario: pyclass 与 python 测试入口住 python
 
@@ -232,7 +231,7 @@ typescript/dist 的发布副本。
 - **THEN** pyclass/pyfunction 属性、stub-gen 注解、构建期生成的枚举 pyclass
   （`python/build.rs`）与 python 测试入口脚本（`python/scripts/test.sh`）、
   构建步骤（`python/scripts/build.sh`）均在 `python/` 内，core 与根 `scripts/run/`
-  不再持有
+  不含
 
 #### Scenario: browser 产物消费读源头目录
 

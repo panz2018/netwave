@@ -71,7 +71,8 @@ MUST 提供显式实例方法 `drop()` 立即归还 arena，GC/Drop 仅作兜底
 - **WHEN** 浏览器端对某 `Float64Array` 数据调用
   `Touchstone.fromData(frequency, data, z0, parameter)`（`data` 进 transfer list）
 - **THEN** 原 buffer 处于 detached 状态（`byteLength === 0`）
-- **AND** 后续读取走壳实例属性 `ts.s`，不再传 handle
+- **AND** 后续读取经壳实例属性 `ts.s` 获取（数字 handle 是 `@internal` 协议细节，
+  不经公开面传入）
 
 #### Scenario: drop 立即回收不依赖 GC
 

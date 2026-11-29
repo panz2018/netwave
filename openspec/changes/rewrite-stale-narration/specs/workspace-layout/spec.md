@@ -58,7 +58,7 @@
 - **AND** `typescript/` 不含 worker、传输壳或 wasm-bindgen crate
 - **AND** `browser/` 仅依赖 core，不被 core 反向依赖
 
-#### Scenario: typescript 退化为纯发布壳
+#### Scenario: typescript 为纯发布壳
 
 - **WHEN** 检查 `typescript/` 目录内容
 - **THEN** 不含 `src/`、`native/`、node/browser 测试与 tsdown 构建的 TS 源码

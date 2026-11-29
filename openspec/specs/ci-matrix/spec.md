@@ -161,7 +161,7 @@ node typecheck），且 MUST `set -euo pipefail`。`node/scripts/test.sh` MUST N
 - **THEN** vitest 以覆盖率模式执行并按对应 vitest 配置阈值阅卷，分支缺口即非零退出——裸跑
   假绿不可复现
 
-#### Scenario: ci.yml 不再手抄 coverage flag
+#### Scenario: coverage flag 只在 package.json 定义一处
 
 - **WHEN** 检查 `ci.yml` 的 node job 与 browser job 测试步骤
 - **THEN** 无 `test:unit --coverage` / `test:e2e --coverage` 之类内联 `--coverage` 追加——
@@ -209,7 +209,7 @@ browser rust 覆盖率链），且 MUST `set -euo pipefail` 并纳入 `pnpm test
   `rustup target add wasm32-unknown-unknown`、playwright chromium 安装命令），
   不发起网络安装
 
-#### Scenario: ci.yml browser job 不再内联测试命令
+#### Scenario: browser job 测试步骤单行委托
 
 - **WHEN** 检查 `ci.yml` 的 browser job 测试步骤
 - **THEN** 测试步骤为单行 `pnpm -C browser test`，无内联的产物构建 /
@@ -405,7 +405,7 @@ core 报告、胶水行归胶水报告，互不重复计分；绑定 crate 由 s
 `RUSTC_BOOTSTRAP=1` 解锁 `-Zno-profiler-runtime` 在钉死 stable 上编插桩 wasm，
 由真浏览器 job（chromium Worker）采集——browser crate 的 fetch 后端把 global
 scope 做成参数注入，生产传真实 global、测试传无 fetch 能力的假 scope，故
-「无 fetch 能力 scope」臂 MUST 由单元测试驱动命中（不再真不可达）：minicov 的
+「无 fetch 能力 scope」臂 MUST 由单元测试驱动命中：minicov 的
 wasm32 C runtime MUST 由能编 wasm32 的 clang（wasi-sdk 自带，`CC` 指向
 `browser/scripts/install_wasi_sdk.sh` 装到 `~/.local` 的 clang）编译（gcc 无 wasm32
 后端），插桩构建走独立 target dir（不覆盖生产 `build` 产物），dump 导出
@@ -422,7 +422,7 @@ browser crate 的绑定代码（句柄表、dispatch、fetch），以 `--ignore-
 `scripts/coverage_gate.py ... 100` 阅卷（该脚本 MUST 支持 lcov tracefile 输入，
 把每条 `DA:<行>,<命中>` 视作 OR 合并后的行级命中；浏览器端 rust 地板为 100，
 与其他链同地板——fetch「无 fetch-capable scope」臂经 global 参数注入消解后
-可被单元测试命中，不再是地板降到 99 的理由）。
+可被单元测试命中）。
 浏览器端 rust 覆盖率链前后 MUST 各执行 `clean_stray_profraw.py`。浏览器端 rust
 覆盖率 MUST 仅在真浏览器 job 单采（node matrix 格的浏览器套件维持 TS-only v8，不产
 浏览器 lcov）。浏览器端 TS 层 vitest 100% 门槛不变。
@@ -471,7 +471,7 @@ browser crate 的绑定代码（句柄表、dispatch、fetch），以 `--ignore-
 - **THEN** MUST NOT 直接豁免；先列「真不可达」候选清单（逐条附文件+行号+
   不可达理由）交人工确认，确认后方可按 stable 通道标注豁免；未确认者 MUST
   补单元测试至达标（fetch「无 fetch-capable scope」臂经 global 参数注入后
-  MUST 由单元测试命中，不再计入地板容差）
+  MUST 由单元测试命中）
 
 #### Scenario: 生产 wasm 产物不含覆盖率导出
 
