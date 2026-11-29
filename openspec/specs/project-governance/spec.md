@@ -229,14 +229,14 @@ Rust/Python snake_case、语言原生协议钩子（`__str__`/`toString`/
 类型搬运与再导出，MUST NOT 含业务逻辑、数值计算、状态存储或适配转换代码。
 新增能力 MUST 在 core 添加（含为某端类型便利添加的入参重载，如 enum|str
 双收、数组|标量双收），绑定端 MUST NOT 为此改动壳代码。某端缺少所需能力时，
-修复位置 MUST 是 core 绑定宏段，而非 JS/Python 壳。协议钩子对契约成员的一行
+修复位置 MUST 是 core 本身（新增/扩展 core 函数），而非 JS/Python/绑定壳。协议钩子对契约成员的一行
 委托（如 py `__len__` 调 `npoints`）属名字搬运，不算壳逻辑。
 
 #### Scenario: 壳内逻辑即打回
 
 - **WHEN** code-review Standards 轴在 `node/src/`、`browser/src/` 或
   `python/netwave/` 壳中发现数值换算、状态持有或词汇表
-- **THEN** 打回，要求下沉 core；能力缺失改 core 绑定段，壳保持零改动
+- **THEN** 打回，要求下沉 core；能力缺失改 core，壳保持零改动
 
 ### Requirement: 铁律十二 API 名字单源，禁别名壳
 
