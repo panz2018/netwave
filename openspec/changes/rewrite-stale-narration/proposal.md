@@ -108,3 +108,6 @@
   workspace-layout spec。
 - `删已吸收Plan`：本 change 执行完毕后删除整个 `Plan/语义级过时描述清理.md` 与
   `Plan/README.md` 表格对应行——内容被完全吸收后留着即双真相源。
+- `跳过归档体检`：本 change 归档阶段跳过 health-check spec 的 **archive 态**只读体检
+  （全项目存量扫描）——本 change 是纯叙述改写、行为契约不变，archive 态全项目存量
+  扫描无新增风险面；apply 态体检（被触碰文件全文语义考古复查）仍照常执行。

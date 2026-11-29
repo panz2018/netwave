@@ -57,6 +57,9 @@
       （锚点 `三轴`）
 - [ ] 体检：跑 apply 态 health-check（被触碰文件全文语义考古复查），确认无把
       "当前事实陈述"误当考古删掉。验证：体检记录（锚点 `体检`）
+- [ ] `跳过归档体检`：本 change 归档阶段跳过 health-check spec 的 archive 态只读体检
+      （纯叙述改写、行为契约不变，全项目存量扫描无新增风险面）；apply 态体检仍执行。
+      验证：归档记录注明跳过 + ISO 日期
 - [ ] 迟到追加：核对本次改写未遗漏同类历史对比（全仓 grep `不再|退化为|pending the`
       活文件逐条归属），迟到发现者补入并留痕。验证：grep 记录（锚点 `迟到追加`）
 - [ ] check:outdated：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化
