@@ -78,7 +78,7 @@ describe("browser touchstone factories", () => {
 
   // Node-only: the mock drives the success callback under the fake worker
   // scope. In a real browser the same path is covered by
-  // test/browser/browser-fromurl.test.ts (a same-origin fixture), so skip here.
+  // browser/test/e2e/browser-fromurl.test.ts (a same-origin fixture), so skip here.
   it.skipIf(typeof (globalThis as { window?: unknown }).window !== "undefined")(
     "fromUrl resolves and parses a fetched body",
     async () => {

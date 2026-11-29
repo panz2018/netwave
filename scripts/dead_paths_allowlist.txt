@@ -1,0 +1,19 @@
+# Exceptions for scripts/check_dead_paths.py — one `<glob> # <category>: <reason>`
+# per line. Category MUST be external, generated, or planned; a line without a
+# reason or with an unknown category is itself red. This file is NOT a home for
+# "I don't want to fix this yet" — those are real dead references and MUST be fixed.
+
+# external: third-party library internals quoted as design references, never in this repo
+io/touchstone.py # external: scikit-rf internal module cited as a design reference (touchstone-core spec)
+skrf/io/touchstone.py # external: scikit-rf internal module path, lives in the skrf package not this repo
+skrf/network.py # external: scikit-rf internal module path, lives in the skrf package not this repo
+
+# generated: build-time artifacts that exist only after a build, never committed
+netwave/_netwave/__init__.pyi # generated: pyo3-stub-gen output relocated by stub_gen, not committed
+netwave/_netwave.pyi # generated: pyo3-stub-gen single-file stub produced at build time
+OUT_DIR/enums.rs # generated: cargo build-script output path, exists only under target/ at compile time
+
+# planned: future files a live spec deliberately describes but has not built yet
+oracle/gen_golden.py # planned: oracle golden generator, ci-matrix spec marks it "另行立项，不在本变更"
+oracle/golden/uv.lock # planned: oracle uv lock, dependency-upgrade spec gates it on "WHEN ... 存在"
+oracle/uv.lock # generated: oracle uv lock produced when the oracle env is built, not yet committed

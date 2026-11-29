@@ -23,21 +23,24 @@ Only tokens ending in a real file extension are checked — bare directory
 gestures (`dist/`, `src/`, `tests/`) name a category, not a concrete file, and
 checking them floods the gate with false reds.
 
-Legit exceptions (external-repo paths, build-generated files) live in
+Relative paths resolve against repo root, the file's own dir, and the nearest
+package.json or Cargo.toml ancestor, so package- and crate-relative paths
+(`dist/values.generated.mjs`, `scripts/dump.rs`) are not false reds.
+
+Legit exceptions (external-repo paths, build-generated files, and future files
+a live spec deliberately describes but has not built yet) live in
 `scripts/dead_paths_allowlist.txt`, one `<glob> # <category>: <reason>` per
-line; a line without a reason or with an unknown category is itself red.
+line with category in external/generated/planned; a line without a reason or
+with an unknown category is itself red.
 
 Usage: python3 scripts/check_dead_paths.py   (wired into pnpm check:meta)
 """
 
-import json
 import re
 import subprocess
 import sys
 from fnmatch import fnmatch
 from pathlib import Path
-
-import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
 from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
@@ -57,12 +60,9 @@ _EXT_ALT = "|".join(sorted((re.escape(e) for e in KNOWN_EXTS), key=len, reverse=
 _EXT_END = re.compile(rf"\.(?:{_EXT_ALT})$", re.IGNORECASE)
 _PATHISH = re.compile(r"^[\w.\-]+(?:/[\w.\-]+)+$")
 _BACKTICK = re.compile(r"`([^`\s]+)`")
-# A colon-shaped token is a pnpm script name candidate (`test:unit`, `build:native`).
-# Requiring letters, an interior colon and no slash keeps ratios/times/urls out.
-_SCRIPTISH = re.compile(r"^[a-z][a-z0-9]*(?::[a-z0-9_-]+)+$")
 _COMMENT_PREFIX = ("//", "#", "*", "//!", "///")
 
-ALLOWLIST_CATEGORIES = ("external", "generated")
+ALLOWLIST_CATEGORIES = ("external", "generated", "planned")
 
 
 def _keep(rel_parts) -> bool:
@@ -120,25 +120,17 @@ def _candidate(line: str, is_md: bool):
         yield tok
 
 
-def _scriptish(line: str, is_md: bool):
-    """Colon-shaped tokens (pnpm script-name candidates) on a markdown line."""
-    if not is_md:
-        return
-    for raw in _BACKTICK.findall(line):
-        tok = raw.strip()
-        if _SCRIPTISH.match(tok):
-            yield tok
-
-
 def _exists(token: str, file_dir: Path, root: Path) -> bool:
     """Resolve a token against repo root, the file's own dir, and the nearest
-    package.json ancestor of the file (package-relative paths)."""
+    package.json or Cargo.toml ancestor (package- or crate-relative paths)."""
     if (root / token).exists():
         return True
     if (file_dir / token).exists():
         return True
     for ancestor in [file_dir, *file_dir.parents]:
-        if (ancestor / "package.json").is_file() and (ancestor / token).exists():
+        if ((ancestor / "package.json").is_file() or (ancestor / "Cargo.toml").is_file()) and (
+            ancestor / token
+        ).exists():
             return True
     return False
 
@@ -200,34 +192,12 @@ def _allowed(token: str, patterns) -> bool:
     return any(fnmatch(token, pat) or fnmatch(token.rstrip("/"), pat) for pat in patterns)
 
 
-def _manifest_names(root: Path):
-    """Union of every package.json script name and cargo workspace member, for the
-    no-restatement check. Missing files contribute nothing."""
-    names = set()
-    for pkg in sorted(root.rglob("package.json")):
-        if not _keep(pkg.relative_to(root).parts):
-            continue
-        try:
-            names.update(json.loads(pkg.read_text(encoding="utf-8")).get("scripts", {}))
-        except (ValueError, OSError):
-            continue
-    root_cargo = root / "Cargo.toml"
-    if root_cargo.is_file():
-        try:
-            data = tomllib.loads(root_cargo.read_text(encoding="utf-8"))
-        except (ValueError, OSError):
-            data = {}
-        names.update(str(m) for m in data.get("workspace", {}).get("members", []))
-    return names
-
-
 def check(root: Path, ever=None):
     """Return every dead-reference error. `ever` is the git-history path set; when
     None it is computed. Empty list means every scanned reference resolves."""
     patterns, errors = load_allowlist(root)
     if ever is None:
         ever = ever_seen_paths(root)
-    manifest = _manifest_names(root)
 
     for path, kind in _iter_files(root):
         rel = path.relative_to(root)
@@ -253,13 +223,6 @@ def check(root: Path, ever=None):
                         errors.append(f"{rel}:{i}: retired path '{token}' quoted as fact")
                     continue
                 errors.append(f"{rel}:{i}: dead path '{token}' does not exist")
-            for name in _scriptish(line, is_md):
-                if kind != "live":
-                    continue  # only live docs assert a script exists; Plan/spec discuss patterns
-                if _allowed(name, patterns):
-                    continue
-                if name not in manifest:
-                    errors.append(f"{rel}:{i}: script/member '{name}' not in any manifest")
     return errors
 
 

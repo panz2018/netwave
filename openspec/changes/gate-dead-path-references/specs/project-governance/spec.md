@@ -19,16 +19,17 @@
   - **lessons-learned 账本**（`openspec/specs/lessons-learned/`）MUST NOT 被检——
     账本按设计引用违规旧路径作反面证据，扫描等于销毁证据（与 `check_md.py` DECISION TAG
     的账本豁免、review 三轴的账本考古豁免同口径）。
-  - 例外只收两类：外部仓库路径、构建生成物。MUST 登记在
-    `scripts/dead_paths_allowlist.txt`，一行一条附理由；缺理由即红。
+  - 例外只收三类：外部仓库路径、构建生成物、spec 有意描述的未来文件（`planned`）。
+    MUST 登记在 `scripts/dead_paths_allowlist.txt`，一行一条附理由；缺理由即红。
+  - 相对路径判存在时 MUST 依次尝试仓库根、文件所在目录、最近的含 `package.json` 或
+    `Cargo.toml` 的祖先目录——包内/crate 内相对路径（`dist/values.generated.mjs`、
+    `scripts/dump.rs`）真实存在，不解析即误红。
 - **apply 层** `scripts/check_proposal.py`：`旧名清零`/`引用归位` 两条锚点的退役清单
   MUST 由脚本从本次 diff 推导——git R/D 路径、这些路径的 basename（仅当该 basename
   在全仓历史中唯一对应被改名者）、`package.json` script 键差集、`Cargo.toml`
   features/members 键差集。MUST NOT 由 agent 手写清单。打勾项由脚本自己全仓 grep
   判卷（扫描域含 `Plan/` 与代码注释，排除 `openspec/changes/archive/`、
   `target*`、`dist`、`node_modules`、`.venv`、`coverage`），命中即红并报文件+行号。
-- **复述比对**：文档提到的 `package.json` script 名与 cargo workspace 成员名 MUST
-  在真实 manifest 中存在，不符即红。
 
 容差：存在性与退出码闸门，无数值阈值；扫描域排除表与 `scripts/check_md.py` 的
 跳过目录口径一致，不另立一套。
@@ -87,13 +88,20 @@
 #### Scenario: allowlist 缺理由即红
 
 - **WHEN** `scripts/dead_paths_allowlist.txt` 某行没有理由说明，或所登记项不属于
-  外部仓库路径/构建生成物两类
+  外部仓库路径/构建生成物/spec 有意描述的未来文件三类
 - **THEN** `pnpm check:meta` 非零退出——例外清单不是"暂时不想修"的收纳处
 
-#### Scenario: 文档复述的 script 名不存在即红
+#### Scenario: crate 内相对路径不误红
 
-- **WHEN** 某 README 或 spec 提到一个在任何真实 `package.json` 里都不存在的 script 名
-- **THEN** `pnpm check:meta` 非零退出——复制品与真相源不符即死引用
+- **WHEN** 某 rust 代码注释引用一个 crate 内相对路径（如 `core/scripts/dump.rs` 的
+  注释写 `scripts/dump.rs`），该文件相对其 `Cargo.toml` 祖先真实存在
+- **THEN** `pnpm check:meta` 不报错——相对路径按最近的 `package.json`/`Cargo.toml` 祖先解析
+
+#### Scenario: spec 描述的未来文件经 allowlist 放行
+
+- **WHEN** live spec 引用一个尚未立项或尚未生成、但已在 allowlist 登记为 `planned`/
+  `generated` 并附理由的路径（如 `oracle/gen_golden.py`）
+- **THEN** `pnpm check:meta` 不报错——有意描述的未来态不是过时残留
 
 #### Scenario: 归档历史不追溯
 

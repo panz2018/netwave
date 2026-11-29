@@ -81,19 +81,33 @@ diff 两侧 `Cargo.toml` 的 `[workspace] members` 与 `[features]` 键差集。
 逐条 allowlist。与 `check_md.py` 的 DECISION TAG 账本豁免、review 三轴的账本考古豁免同口径
 （人工裁决 2026-11-28）。
 
-### 相对路径按所在包根解析
+### 相对路径按所在包根/crate 根解析
 
-`browser/scripts/gen_values.mjs` 注释里的 `dist/values.generated.mjs` 指包内路径。
-判存在时依次尝试：仓库根、该文件所在目录、其最近的含 `package.json` 祖先目录。
-三者都不存在才算死。
+`browser/scripts/gen_values.mjs` 注释里的 `dist/values.generated.mjs` 指包内路径，
+`core/scripts/dump.rs` 注释里的 `scripts/dump.rs` 指 crate 内路径。判存在时依次尝试：
+仓库根、该文件所在目录、其最近的含 `package.json` 或 `Cargo.toml` 的祖先目录。
+四者都不存在才算死（人工裁决 2026-11-28：补 `Cargo.toml` 祖先，否则 rust crate
+注释里的 crate 内相对路径全误红）。
 
-### allowlist 只收两类且必须带理由
+### allowlist 只收三类且必须带理由
 
-`scripts/dead_paths_allowlist.txt` 一行一条 `<glob> # <理由>`。加载时校验：理由非空，
-且类别属于"外部仓库路径"或"构建生成物"前缀白名单，否则红。
+`scripts/dead_paths_allowlist.txt` 一行一条 `<glob> # <类别>: <理由>`。加载时校验：理由非空，
+且类别属于 `external`（外部仓库路径）、`generated`（构建生成物）、`planned`（spec 有意
+描述的未来文件）三类之一，否则红。第三类专供 live spec 引用尚未立项/未生成的路径
+（`oracle/gen_golden.py` 另行立项、`oracle/*uv.lock` 环境未建），区别于"过时残留"——
+前者是 spec 明确标注的未来态，后者是把退役名当现行事实（人工裁决 2026-11-28）。
 
 替代方案：写在脚本里的常量。否决理由——例外是给未来人读的"为什么这行合法"，
 塞进代码容易被当实现细节随手删。
+
+### 常驻层不做 script/成员名复述比对
+
+初稿曾让 `check_dead_paths.py` 校验文档提到的 script 名/成员名在 manifest 中存在。
+apply 期实测：8 命中全为误红——`pypi:python`/`cargo:rustc`/`pypi:numpy`/`npm:tsdown`
+是版本登记前缀（非 pnpm script），`test:rs:cov` 是举例文本，`test:package` 出现在
+"不再单设 test:package"的否定句里；零真命中。退役 script 名已由 apply 层
+`check_proposal.py` 从 git diff 的 manifest 键差集覆盖，常驻层重复只会制造噪声墙
+（人工裁决 2026-11-28，砍除该子检查）。
 
 ### 接线位次与 ci.yml 零改动
 

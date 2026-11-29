@@ -20,9 +20,8 @@
 - 改造 `scripts/check_proposal.py`：`旧名清零`/`引用归位` 的退役清单不再由 agent 手写，
   改由脚本从 git diff 推导（R/D 路径 + 唯一 basename + `package.json` script 键差集 +
   `Cargo.toml` features/members 键差集），并由脚本自己全仓 grep 判卷，命中即红给文件行号。
-- 新增 `scripts/dead_paths_allowlist.txt`：只放外部仓库路径与构建生成物两类真例外，一行一条带理由。
-- `scripts/check_dead_paths.py` 另做"禁止复述可变事实"的机器比对：文档提到的
-  `package.json` script 名与 workspace 成员名必须在真实 manifest 中存在。
+- 新增 `scripts/dead_paths_allowlist.txt`：只放外部仓库路径、构建生成物、spec 有意
+  描述的未来文件三类真例外，一行一条带理由。
 - governance spec 新增 Requirement「元规则 文档引用有效性机器闸门」，并在
   「元规则 review 三轴」补"审查结论须附命令证据"条款。
 - `openspec/config.yaml` 的 `旧名清零`/`引用归位` 两条锚点措辞改为"完成 = 闸门 exit 0"。
@@ -118,14 +117,22 @@ governance 元规则段，不新造能力目录。）
   与任何 change 无关、每次提交必跑。
 - `脚本名大白话`：新脚本命名 `check_dead_paths.py`（dead path 为 Linux/Sphinx 生态
   通用说法），例外清单 `scripts/dead_paths_allowlist.txt`。
-- `allowlist 独立文件`：例外外置为带理由的数据文件，只收外部仓库路径与构建生成物两类，
-  不收"暂时不想修"项。
 - `扫描域含代码注释`：两层闸门的扫描域都含代码注释（`node/test/memory-lifecycle.test.ts:6`
   的漏网正发生在注释里）。
 - `审查附证据入三轴`：review 每个"通过"结论 MUST 附实际跑过的命令与原始输出，
   无证据的"已审"视为未审。
-- `禁止复述机器比对`：文档提到的 script 名与 workspace 成员名 MUST 在真实 manifest 中存在，
-  不符即红；"该段是否该删为指针"留 review 判。
+- `禁止复述机器比对砍除`：常驻层不做 script/成员名复述比对——实测 8 命中全为误红
+  （`pypi:python`/`cargo:rustc` 是版本登记前缀、`test:rs:cov` 是举例文本、`test:package`
+  是否定句），零真命中；退役 script 名已由 apply 层从 git diff 的 manifest 键差集覆盖，
+  常驻层不重复（人工裁决 2026-11-28，取代原「禁止复述机器比对」）。
+- `crate 相对路径解析`：判存在时除 `package.json` 祖先外，MUST 也回溯含 `Cargo.toml` 的
+  最近祖先——rust crate 注释里的 crate 内相对路径（`scripts/dump.rs`、`src/bin/stub_gen.rs`）
+  真实存在，不解析即误红（人工裁决 2026-11-28）。
+- `allowlist 三类`：例外清单收外部仓库路径、构建生成物、spec 有意描述的未来文件
+  （`planned`）三类，各带理由；第三类专供 live spec 引用尚未立项/未生成的路径
+  （`oracle/gen_golden.py`、`oracle/*uv.lock`），区别于"过时残留"（人工裁决 2026-11-28）。
+- `Plan 已完成段删除`：`Plan/` 里"已完成"小节引用退役路径属如实历史叙述，处置=删除该
+  已完成段（使命已尽），不给 Plan/ 加豁免——Plan/ git 历史判据保留不变（人工裁决 2026-11-28）。
 - `存量死引用随闸门修`：新闸门上线前把已实证的存量死引用一次修完，不用 allowlist 放行。
 - `两份体检 Plan 删除`：`Plan/收尾旧名残留机器闸门.md` 与 `Plan/归档体检-extract-node-package.md`
   随本 change 删除，其未执行待修项先迁入后续文档清理 change 的 tasks.md（信息不蒸发）。

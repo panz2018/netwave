@@ -201,8 +201,8 @@ def main() -> int:
                         if "#" + anchor not in cache[tgt]:
                             print(f"BAD ANCHOR   {f}:{i} [{text}]({target})")
                             bad += 1
-    # SPECS ROUTER: specs/README.md must route to every capability spec and
-    # nothing else (single routing entry; governance meta-rule "spec 路由单入口").
+    # SPECS ROUTER: the specs router README must route to every capability spec
+    # and nothing else (single routing entry; governance meta-rule "spec 路由单入口").
     specs_dir = os.path.join(root, "openspec", "specs")
     router = os.path.join(specs_dir, "README.md")
     caps = sorted(

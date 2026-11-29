@@ -13,24 +13,24 @@
 - [ ] 1.3 落地 `脚本名大白话`：确认新脚本名为 `scripts/check_dead_paths.py`、
       例外清单为 `scripts/dead_paths_allowlist.txt`，命名与既有 `check_<对象>.py` 家族一致。
       验证: `pnpm check:py` 绿
-- [ ] 1.4 落地 `allowlist 独立文件`：实现例外清单加载（一行一条 `<glob> # <理由>`），
-      缺理由或类别不属"外部仓库路径/构建生成物"即红；RED→GREEN 各补一条单测。
+- [ ] 1.4 落地 `allowlist 三类`：实现例外清单加载（一行一条 `<glob> # <类别>: <理由>`），
+      缺理由或类别不属 `external`/`generated`/`planned` 三类即红；RED→GREEN 各补一条单测。
       验证: `pnpm check:py` 绿
 - [ ] 1.5 落地 `扫描域含代码注释`：扫描面含 `.rs`/`.py`/`.ts`/`.mjs`/`.sh` 的注释行与
-      `.md` 正文，token 识别条件为"以已知扩展名结尾或以 `/` 结尾"；排除表复用
-      `scripts/check_md.py` 的跳过目录口径。验证: `pnpm check:py` 绿
-- [ ] 1.6 落地 `禁止复述机器比对`：文档提到的 `package.json` script 名与 cargo
-      workspace 成员名 MUST 在真实 manifest 中存在，不符即红；补正负例单测。
+      `.md` 正文，token 识别条件为"以已知扩展名结尾"（裸目录泛指不检）；排除表复用
+      `scripts/check_md.py` 的跳过目录口径。同时落地 `禁止复述机器比对砍除`——常驻层
+      MUST NOT 做 script/成员名复述比对（实测全误红，退役 script 名由 apply 层覆盖）。
       验证: `pnpm check:py` 绿
-- [ ] 1.7 相对路径按"仓库根 / 所在目录 / 最近含 `package.json` 的祖先"三处解析，
-      补单测覆盖包内路径（`dist/values.generated.mjs` 类）。验证: `pnpm check:py` 绿
-- [ ] 1.8 git 历史全集取用：一次 `git log --diff-filter=A --name-only` 取回内存做集合
+- [ ] 1.6 落地 `crate 相对路径解析`：相对路径按"仓库根 / 所在目录 / 最近含 `package.json`
+      或 `Cargo.toml` 的祖先"解析，补单测覆盖包内路径（`dist/values.generated.mjs` 类）
+      与 crate 内路径（`scripts/dump.rs` 类）。验证: `pnpm check:py` 绿
+- [ ] 1.7 git 历史全集取用：一次 `git log --diff-filter=A --name-only` 取回内存做集合
       查询；git 不可用时打印提示并跳过 `Plan/` 判据（不静默当绿），补单测。
       验证: `pnpm check:py` 绿
-- [ ] 1.9 把 `check_dead_paths` 加进根 `pyproject.toml` 的 `[tool.coverage.run] source`
+- [ ] 1.8 把 `check_dead_paths` 加进根 `pyproject.toml` 的 `[tool.coverage.run] source`
       名单（该名单是覆盖率地板的唯一真相源，`fail_under = 100`），使新闸门与其余治理
       脚本同享 100% 覆盖地板。验证: `pnpm check:py` 绿且新脚本覆盖率 100%
-- [ ] 1.10 落地 `check:meta 接线位次`：把新脚本插进根 `package.json` 的 `check:meta`，
+- [ ] 1.9 落地 `check:meta 接线位次`：把新脚本插进根 `package.json` 的 `check:meta`，
       位于 `check_comments.py` 之后、`check_proposal.py` 之前；读
       `.github/workflows/ci.yml` 的 lint job 确认其跑同一个 `pnpm check`（据此判定
       ci.yml 无需改），把该确认结论写进本任务完成记录。验证: `pnpm check` 绿
@@ -91,6 +91,9 @@
       进 proposal.md 与本 tasks.md，B 类待修项已迁入后续 change）。验证: `pnpm check:md` 绿
 - [ ] 4.3 落地 `Plan/`：本 change 在 `Plan/` 中已定案的章节当场删除（4.2 即其执行），
       删后跑 `pnpm check:md`。验证: `pnpm check:md` 绿
+- [ ] 4.5 落地 `Plan 已完成段删除`：删 `Plan/绑定放置重构.md` 引用退役路径
+      （`core/tests/resources_table.rs`）的"已完成"小节——如实历史叙述但使命已尽，
+      不给 Plan/ 加豁免。验证: `python3 scripts/check_dead_paths.py` 绿
 - [ ] 4.4 三态时效：扫 `openspec/specs/` 全目录，对照本次改动产出"更新/新增/退役"结论
       （需改未改 / 需新增 / 可退役）留痕于本条完成记录；`openspec/specs/README.md` 路由表
       随 spec 增删核对（本 change 不新增能力目录，预期无改动）。验证: `pnpm check:md` 绿
