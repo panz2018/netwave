@@ -54,11 +54,12 @@
 ### LL-032 持久文档禁写临时名称
 
 - 犯过：spec/账本/Plan 写入"方案一"等讨论代号与路线图数字代号，代号随时改名导致
-  引用漂移（人工纠正，规则已门禁化 `check_md.py`）
+  引用漂移（人工纠正）
 - 规则：持久文档用内容命名（如"worker 常驻架构"），需时点附定案日期；引用结论
   用标题跳转链接不用代号
-- 复发检测：可门禁化——`check_md.py` grep "方案[一二三]/阶段 [0-9]" 与
-  无意义日期戳于 openspec/specs/ 即红；review Standards 轴对照
+- 复发检测：路线图数字代号已门禁化——`check_md.py` STAGE WORD 规则 grep
+  `阶段N`/`stage N`/`phase-N`/`phase N` 于全仓 Markdown（零豁免）即红；"方案[一二三]"
+  式讨论代号与无意义日期戳未门禁化，靠 review Standards 轴对照
 
 ### LL-106 英文区文件禁写中文（含报错文案与 CI 步骤体）
 

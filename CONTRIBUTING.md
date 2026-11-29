@@ -8,19 +8,9 @@ spec; environment gotchas and implementation lessons live in the
 
 ## Repository layout
 
-```text
-core/         Rust core crate — the single source of truth for all math
-python/       PyO3 binding (numpy zero-copy views, maturin wheel)
-typescript/   Single package, dual publish: napi native (node) + wasm (browser)
-oracle/       Cross-validation: tolerance manifest, shared samples, grading
-              (compare_cross.py); answer sheets in oracle/tmp/ (gitignored)
-scripts/      Workspace-level helper scripts (gates, installers)
-openspec/     OpenSpec: specs/ (governance + contracts + lessons-learned
-              ledger) and changes/ (in-flight and archived change proposals)
-Plan/         Unexecuted planning docs only; lifecycle rules live in
-              openspec/config.yaml (operations hooks)
-.github/      CI workflows (ci.yml matrix, gates)
-```
+The repository directory structure is defined by the
+[workspace-layout spec](openspec/specs/workspace-layout/spec.md) — the single
+source of truth for which subprojects exist and how they depend on each other.
 
 ## Quality gates
 

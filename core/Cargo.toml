@@ -14,8 +14,8 @@ strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
 # Optional binding deps: core attaches #[cfg_attr(feature = ...)] macros to its
 # own types so bindings are registered at link time with zero glue-crate code.
-# (python bindings live in the python crate; only napi remains here pending
-# the node extraction change.)
+# napi attributes stay on core types behind the `node` feature; python bindings
+# live in the python crate.
 napi = { version = "3", features = ["napi9"], optional = true }
 napi-derive = { version = "3", optional = true }
 # from_url backend, cfg-gated by target so the wasm artifact never links reqwest
