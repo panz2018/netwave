@@ -313,7 +313,7 @@ browser rust 覆盖率链），且 MUST `set -euo pipefail` 并纳入 `pnpm test
 - **WHEN** typescript/package.json 的 `test`（build+test:unit+typecheck）被 ci.yml 调用
 - **THEN** check_ci.py 通过；发布壳质检的守卫面来自该包 package.json 自身的 `test` 脚本
 
-#### Scenario: 旧 typescript 级规则退役不误报
+#### Scenario: CI 接线判据只看调用链可达
 
 - **WHEN** `check_ci.py` 判定某条 `test:*` 是否已接进 CI
 - **THEN** 判据是该脚本能否从 ci.yml 的调用链到达（逐字出现或被已接进 CI 的命令调用），
