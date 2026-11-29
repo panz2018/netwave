@@ -18,7 +18,7 @@ native 四格 MUST 执行 rust 测试与覆盖率合并命令：
 （命令构成见「覆盖率门槛生效（铁律七）」）；MUST NOT 另跑
 `cargo test --workspace`（core 测试由 llvm-cov 执行，绑定 crate 编译闸门
 由 build 承担；本仓库源码无可执行 doctest——grep `core/src`、`python/src`、
-`typescript/*/src` 的文档注释围栏仅 `text` 标注（非 rust、不可执行）且位于
+`node/src`、`browser/src` 的文档注释围栏仅 `text` 标注（非 rust、不可执行）且位于
 bin target（bin 不跑 doctest），将来引入可执行 doctest 须另行立项补执行者）。
 该链的命令细节 MUST 由 `scripts/run/test_rs.sh` 唯一承载：本地经根
 `package.json` 的 `test:rs` 薄调用、CI 经 rust job 直接调

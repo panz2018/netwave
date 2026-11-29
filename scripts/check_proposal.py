@@ -38,10 +38,16 @@ belongs to review, not here.
 Usage: python3 scripts/check_proposal.py   (wired into pnpm check:meta)
 """
 
+import json
 import re
 import subprocess
 import sys
 from pathlib import Path
+
+import tomllib
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
+from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
 
 ROOT = Path(__file__).resolve().parent.parent
 CHANGES_DIR = ROOT / "openspec" / "changes"
@@ -113,6 +119,200 @@ def renamed_or_deleted_files():
         elif status.startswith("D") and len(parts) >= 2:
             paths.add(parts[1])
     return paths
+
+
+# --- machine-derived retired list (旧名清零 / 引用归位 grading) ---------------------
+
+# File suffixes whose comments/prose can hold a stale reference. The grep walks
+# only these plus markdown, so binary/build outputs never slow it down.
+_GREP_SUFFIXES = (
+    ".rs",
+    ".py",
+    ".ts",
+    ".tsx",
+    ".mjs",
+    ".cjs",
+    ".mts",
+    ".sh",
+    ".md",
+    ".toml",
+    ".json",
+    ".yaml",
+    ".yml",
+)
+
+
+def _diff_name_status():
+    """Raw `git diff --name-status HEAD` lines, or [] when git is unavailable."""
+    try:
+        return subprocess.run(
+            ["git", "-c", "core.quotePath=false", "diff", "--name-status", "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()
+    except (OSError, subprocess.CalledProcessError):
+        return []
+
+
+def _git_show(path: str):
+    """HEAD content of `path`, or None when it does not exist in HEAD."""
+    try:
+        return subprocess.run(
+            ["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True, check=True
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return None
+
+
+def _pkg_script_keys(text: str):
+    """Set of `scripts` keys in a package.json text; empty on parse failure."""
+    try:
+        return set(json.loads(text).get("scripts", {}))
+    except (ValueError, TypeError):
+        return set()
+
+
+def _cargo_member_feature_keys(text: str):
+    """Set of `[workspace] members` and `[features]` keys in a Cargo.toml text."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return set()
+    keys = {str(m) for m in data.get("workspace", {}).get("members", [])}
+    keys |= set(data.get("features", {}))
+    return keys
+
+
+def _manifest_key_removals():
+    """Identifiers removed from manifests by the working diff: package.json script
+    keys and Cargo.toml members/features present in HEAD but gone now."""
+    removals = set()
+    for line in _diff_name_status():
+        parts = line.split("\t")
+        if not parts or parts[0].startswith("A"):
+            continue  # added files retire nothing
+        path = parts[-1]
+        if path.endswith("package.json"):
+            old, new = (
+                _pkg_script_keys(_git_show(path) or ""),
+                _pkg_script_keys(
+                    (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else ""
+                ),
+            )
+        elif path.endswith("Cargo.toml"):
+            old, new = (
+                _cargo_member_feature_keys(_git_show(path) or ""),
+                (
+                    _cargo_member_feature_keys((ROOT / path).read_text(encoding="utf-8"))
+                    if (ROOT / path).is_file()
+                    else set()
+                ),
+            )
+        else:
+            continue
+        removals |= old - new
+    return removals
+
+
+def _tracked_basenames():
+    """basename -> count of tracked paths carrying it (git ls-files), so the
+    caller keeps only uniquely-named retired files for short-name grep."""
+    try:
+        out = subprocess.run(
+            ["git", "-c", "core.quotePath=false", "ls-files"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return {}
+    counts: dict[str, int] = {}
+    for line in out.splitlines():
+        if line.strip():
+            name = line.rsplit("/", 1)[-1]
+            counts[name] = counts.get(name, 0) + 1
+    return counts
+
+
+def _retired_paths():
+    """Old paths retired by the diff: rename 'from' side + deleted paths (the new
+    path of a rename still exists, so it is not retired)."""
+    paths = set()
+    for line in _diff_name_status():
+        parts = line.split("\t")
+        status = parts[0]
+        if status.startswith("R") and len(parts) >= 3:
+            paths.add(parts[1])
+        elif status.startswith("D") and len(parts) >= 2:
+            paths.add(parts[1])
+    return paths
+
+
+def retired_names():
+    """Every identifier the working diff retires, for machine grading of 旧名清零:
+    retired full paths, uniquely-named retired basenames, and manifest key removals.
+    Empty when git is unavailable or the tree has no R/D/manifest-key change."""
+    names = set(_retired_paths()) | _manifest_key_removals()
+    counts = _tracked_basenames()
+    for path in _retired_paths():
+        base = path.rsplit("/", 1)[-1]
+        if counts.get(base, 0) <= 1:  # unique name -> short reference is a real signal
+            names.add(base)
+    return names
+
+
+def _grep_roots():
+    """Yield scannable text files for the retired-name grep, excluding build/dep
+    dirs, the archive, in-flight change prose, and test fixtures (deliberate decoys)."""
+    for path in ROOT.rglob("*"):
+        if not path.is_file() or path.suffix not in _GREP_SUFFIXES:
+            continue
+        rel = path.relative_to(ROOT)
+        if any(part in SKIP_DIRS or part.startswith("target") for part in rel.parts):
+            continue
+        posix = rel.as_posix()
+        if "openspec/changes/" in posix or posix.startswith("scripts/tests/"):
+            continue
+        yield path
+
+
+def check_old_names_cleared(change_dir):
+    """Grade the `旧名清零` anchor by machine: when a checked task carries it, derive
+    the retired list from git diff and grep the live tree — any surviving reference
+    is red with file+line, regardless of what the agent listed. Dormant when the
+    anchor is absent or no task is checked (existence graded by check_guidance_coverage)."""
+    if "旧名清零" not in guidance_anchors():
+        return []
+    tasks = change_dir / "tasks.md"
+    if not tasks.is_file():
+        return []
+    items = _checked_item_texts(tasks.read_text(encoding="utf-8").splitlines(), "旧名清零")
+    if not items:
+        return []  # no checked 旧名清零 task yet -> nothing to grade
+    blob = "\n".join(items)
+    if any(na in blob for na in NOT_APPLICABLE):
+        return []
+    names = retired_names()
+    if not names:
+        return []  # pure add/modify change: nothing retired to clear
+    errors = []
+    for path in _grep_roots():
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except (OSError, UnicodeDecodeError):
+            continue
+        rel = _rel(path)
+        for i, line in enumerate(lines, 1):
+            for name in names:
+                if name in line:
+                    errors.append(
+                        f"{rel}:{i}: retired name '{name}' still referenced "
+                        "(旧名清零 graded by git diff, not by the agent's list)"
+                    )
+    return errors
 
 
 def _checked_item_texts(lines, anchor):
@@ -369,6 +569,7 @@ def main() -> int:
         if (change_dir / "proposal.md").is_file():
             errors.extend(check_decision_capture(change_dir))
         errors.extend(check_reference_relocation(change_dir))
+        errors.extend(check_old_names_cleared(change_dir))
     if errors:
         for e in errors:
             print(f"::error::{e}", file=sys.stderr)

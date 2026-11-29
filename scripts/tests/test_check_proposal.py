@@ -423,3 +423,225 @@ def test_renamed_or_deleted_files_swallows_git_error(monkeypatch) -> None:
 
     monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
     assert check_proposal.renamed_or_deleted_files() == set()
+
+
+# --- machine-derived retired list (旧名清零 grading) --------------------------------
+
+
+class _Run:
+    """Fake subprocess.run returning canned stdout per command substring."""
+
+    def __init__(self, mapping):
+        self.mapping = mapping
+
+    def __call__(self, cmd, *a, **k):
+        joined = " ".join(cmd)
+        for key, val in self.mapping.items():
+            if key in joined:
+                return type("R", (), {"stdout": val})()
+        raise AssertionError(f"unexpected git cmd: {joined}")
+
+
+def test_diff_name_status_parses_and_swallows(monkeypatch):
+    monkeypatch.setattr(
+        check_proposal.subprocess, "run", _Run({"diff --name-status": "D\ta.py\nM\tb.py\n"})
+    )
+    assert check_proposal._diff_name_status() == ["D\ta.py", "M\tb.py"]
+
+    def _boom(*a, **k):
+        import subprocess as sp
+
+        raise sp.CalledProcessError(128, ["git"])
+
+    monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
+    assert check_proposal._diff_name_status() == []
+
+
+def test_git_show_returns_and_swallows(monkeypatch):
+    monkeypatch.setattr(check_proposal.subprocess, "run", _Run({"show": "hello\n"}))
+    assert check_proposal._git_show("a.py") == "hello\n"
+
+    def _boom(*a, **k):
+        import subprocess as sp
+
+        raise sp.CalledProcessError(128, ["git"])
+
+    monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
+    assert check_proposal._git_show("a.py") is None
+
+
+def test_pkg_script_keys_valid_and_bad():
+    assert check_proposal._pkg_script_keys('{"scripts": {"build": "x", "test": "y"}}') == {
+        "build",
+        "test",
+    }
+    assert check_proposal._pkg_script_keys("not json") == set()  # ValueError
+    assert check_proposal._pkg_script_keys('{"scripts": null}') == set()  # TypeError
+
+
+def test_cargo_member_feature_keys_valid_and_bad():
+    text = '[workspace]\nmembers = ["core", "node"]\n[features]\ndefault = []\nnapi = []\n'
+    assert check_proposal._cargo_member_feature_keys(text) == {"core", "node", "default", "napi"}
+    assert check_proposal._cargo_member_feature_keys("= bad toml =") == set()
+
+
+def test_manifest_key_removals_pkg_and_cargo(tmp_path, monkeypatch):
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "package.json").write_text('{"scripts": {"test": "x"}}', encoding="utf-8")
+    (tmp_path / "c").mkdir()
+    (tmp_path / "c" / "Cargo.toml").write_text("[features]\nold = []\n", encoding="utf-8")
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    monkeypatch.setattr(
+        check_proposal,
+        "_diff_name_status",
+        lambda: [
+            "M\tp/package.json",
+            "M\tc/Cargo.toml",
+            "A\tnew/package.json",  # added -> skipped
+            "M\treadme.md",  # not a manifest -> skipped
+        ],
+    )
+    monkeypatch.setattr(
+        check_proposal,
+        "_git_show",
+        lambda p: (
+            '{"scripts": {"test": "x", "build:native": "y"}}'
+            if p.endswith("package.json")
+            else "[features]\nold = []\ngone = []\n"
+        ),
+    )
+    assert check_proposal._manifest_key_removals() == {"build:native", "gone"}
+
+
+def test_tracked_basenames_counts_and_swallows(monkeypatch):
+    monkeypatch.setattr(
+        check_proposal.subprocess, "run", _Run({"ls-files": "a/spec.md\nb/spec.md\nc/only.rs\n"})
+    )
+    counts = check_proposal._tracked_basenames()
+    assert counts == {"spec.md": 2, "only.rs": 1}
+
+    def _boom(*a, **k):
+        import subprocess as sp
+
+        raise sp.CalledProcessError(128, ["git"])
+
+    monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
+    assert check_proposal._tracked_basenames() == {}
+
+
+def test_retired_paths_r_and_d(monkeypatch):
+    monkeypatch.setattr(
+        check_proposal,
+        "_diff_name_status",
+        lambda: ["R100\told.py\tnew.py", "D\tgone.py", "M\tmod.py"],
+    )
+    assert check_proposal._retired_paths() == {"old.py", "gone.py"}
+
+
+def test_retired_names_unique_basename_only(monkeypatch):
+    monkeypatch.setattr(check_proposal, "_retired_paths", lambda: {"a/unique.rs", "b/spec.md"})
+    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda: set())
+    monkeypatch.setattr(
+        check_proposal, "_tracked_basenames", lambda: {"unique.rs": 1, "spec.md": 3}
+    )
+    names = check_proposal.retired_names()
+    assert "a/unique.rs" in names and "unique.rs" in names  # unique -> short name kept
+    assert "spec.md" not in names  # non-unique basename -> short name dropped
+
+
+def test_retired_names_same_name_live_file_not_short(monkeypatch):
+    # A retired path whose basename still lives elsewhere (publish_shell.mjs moved
+    # from typescript/scripts to browser/scripts) -> the short name is NOT retired,
+    # so a live reference to the surviving file is not flagged.
+    monkeypatch.setattr(
+        check_proposal, "_retired_paths", lambda: {"typescript/scripts/publish_shell.mjs"}
+    )
+    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda: set())
+    monkeypatch.setattr(check_proposal, "_tracked_basenames", lambda: {"publish_shell.mjs": 2})
+    names = check_proposal.retired_names()
+    assert "typescript/scripts/publish_shell.mjs" in names  # full path still retired
+    assert "publish_shell.mjs" not in names  # but the shared short name is not
+
+
+def test_grep_roots_excludes_dirs_and_fixtures(tmp_path, monkeypatch):
+    for rel in [
+        "keep.md",
+        "node_modules/x/dep.md",
+        "openspec/changes/live/spec.md",
+        "scripts/tests/test_x.py",
+        "target/debug/gen.rs",
+        "binary.bin",
+    ]:
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x", encoding="utf-8")
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    rels = {p.relative_to(tmp_path).as_posix() for p in check_proposal._grep_roots()}
+    assert rels == {"keep.md"}
+
+
+def _old_names_change(tmp_path, line):
+    change = tmp_path / "c"
+    change.mkdir()
+    (change / "tasks.md").write_text("# Tasks\n\n" + line + "\n", encoding="utf-8")
+    return change
+
+
+def test_old_names_anchor_absent_dormant(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["引用归位"])
+    change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：done。")
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_old_names_no_tasks_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    change = tmp_path / "c"
+    change.mkdir()
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_old_names_no_checked_item_defers(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    change = _old_names_change(tmp_path, "- [ ] 9.0 旧名清零：待办。")
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_old_names_not_applicable_passes(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：不适用。")
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_old_names_no_retired_passes(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    monkeypatch.setattr(check_proposal, "retired_names", lambda: set())
+    change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：纯新增。")
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_old_names_surviving_reference_is_red(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    hit = tmp_path / "doc.md"
+    hit.write_text("intro\nsee a/old.py here\n", encoding="utf-8")
+    monkeypatch.setattr(check_proposal, "_grep_roots", lambda: [hit])
+    change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：已核。")
+    errs = check_proposal.check_old_names_cleared(change)
+    assert len(errs) == 1 and "doc.md:2" in errs[0] and "a/old.py" in errs[0]
+
+
+def test_old_names_unreadable_file_skipped(tmp_path, monkeypatch):
+    monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
+    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    bad = tmp_path / "bin.md"
+    bad.write_bytes(b"\xff\xfe not utf8 a/old.py")  # UnicodeDecodeError on read
+    monkeypatch.setattr(check_proposal, "_grep_roots", lambda: [bad])
+    change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：已核。")
+    assert check_proposal.check_old_names_cleared(change) == []
+
+
+def test_real_repo_old_names_clean():
+    # The committed tree has no checked 旧名清零 task carrying surviving names.
+    change = check_proposal.CHANGES_DIR / "gate-dead-path-references"
+    assert check_proposal.check_old_names_cleared(change) == []

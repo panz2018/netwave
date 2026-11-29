@@ -3,7 +3,7 @@
  * is internalized (the shell does NOT re-export it), but the glue build
  * artifact is the real object under test — the same three assertions as the
  * browser line, witnessed by the same core `live_count`. `--expose-gc` comes
- * from `vitest.native.config.ts`. */
+ * from `node/vitest.config.ts`. */
 // These tests assign a wrapper to a variable and then null it on purpose:
 // the variable's ONLY job is to be a GC root (write-only by design), so the
 // linter's "unused" is a false positive here — the reference is the test.
