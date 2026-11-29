@@ -138,8 +138,7 @@ impl FromStr for TouchstoneEncoding {
 /// Core parse/construction errors.
 ///
 /// Every variant carries the offending input verbatim so every binding
-/// surface can quote it in its raised message (PyValueError / napi Error /
-/// JS throw).
+/// surface can quote it in its raised message (Python ValueError / JS Error).
 #[derive(Debug, Clone, PartialEq, thiserror::Error)]
 pub enum TouchstoneError {
     /// Two data rows share the same frequency point — a genuine ambiguity.
@@ -256,8 +255,8 @@ pub enum TouchstoneError {
 /// Construction IS parsing: every factory ([`Touchstone::from_text`] and the
 /// binding-side file/URL factories) returns a fully validated object or a
 /// [`TouchstoneError`]. There is no two-phase load.
-// The Rust type is plain (no binding attributes): the wasm/napi/pyclass
-// wrappers live in the glue crates (same pattern as `Frequency`).
+// The Rust type is plain (no binding attributes): the class wrappers live
+// in the glue crates (same pattern as `Frequency`).
 #[derive(Debug)]
 pub struct Touchstone {
     /// Frequency axis, canonical Hz, ascending (the single authority).

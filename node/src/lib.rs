@@ -13,6 +13,21 @@ use napi_derive::napi;
 use netwave::frequency::{Frequency as CoreFrequency, FrequencyUnit, WavelengthUnit};
 use netwave::touchstone::Touchstone as CoreTouchstone;
 
+mod enums;
+
+/// List every frequency unit in canonical spelling (core `frequency_units()`,
+/// the vocabulary single source — this wrapper carries zero vocabulary).
+#[napi]
+pub fn frequency_units() -> Vec<String> {
+    netwave::frequency::frequency_units()
+}
+
+/// Live `Frequency` count — the RAII `Drop` witness (logic lives in core).
+#[napi]
+pub fn live_count() -> u32 {
+    netwave::frequency::live_count()
+}
+
 /// Resolve a `FrequencyUnit` from a numeric enum member OR a string (the
 /// union lives here in the binding, ironclad rule 11). The numeric arm is
 /// the JS enum value (ordinal); the string arm goes through core `FromStr`

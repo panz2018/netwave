@@ -2,55 +2,55 @@
 
 ## 1. core 去 node 绑定（保留 native-http）
 
-- [ ] 1.1 `core/src/frequency.rs`：删所有 `#[cfg_attr(feature = "node", napi)]` 属性与
+- [x] 1.1 `core/src/frequency.rs`：删所有 `#[cfg_attr(feature = "node", napi)]` 属性与
       `#[cfg(feature = "node")] use napi_derive::napi` 导入；`FrequencyUnit`/`WavelengthUnit`
       变纯 Rust enum，`frequency_units()`/`live_count()` 变纯 `pub fn`（逻辑留 core，见
       `frequency_units/live_count 留 core`）。
-- [ ] 1.2 `core/src/frequency.rs`、`core/src/touchstone.rs`：提 napi 的注释改写为当前契约
+- [x] 1.2 `core/src/frequency.rs`、`core/src/touchstone.rs`：提 napi 的注释改写为当前契约
       （core 是词汇真相源，各端 pyclass/napi enum 由 build.rs/gen_values 机械生成），不留
       考古叙述。
-- [ ] 1.3 `core/Cargo.toml`：删 `napi`、`napi-derive` optional 依赖与 `node` feature；保留
+- [x] 1.3 `core/Cargo.toml`：删 `napi`、`napi-derive` optional 依赖与 `node` feature；保留
       `native-http`（见 `native-http 保留`）。
-- [ ] 1.4 验证：`cargo tree -p netwave`（默认 feature）只剩 num-complex/strum/thiserror，
+- [x] 1.4 验证：`cargo tree -p netwave`（默认 feature）只剩 num-complex/strum/thiserror，
       无 napi；`cargo check -p netwave` 通过。
 
 ## 2. node crate 自持绑定（codegen + wrapper）
 
-- [ ] 2.1 扩 `node/build.rs`：保留 `napi_build::setup()`，新增构建期读
+- [x] 2.1 扩 `node/build.rs`：保留 `napi_build::setup()`，新增构建期读
       `../core/src/frequency.rs`、正则提取 `FrequencyUnit`/`WavelengthUnit` 变体名、生成
       `OUT_DIR/enums.rs`（带 `#[napi]`/derive），实现 `node build.rs 生成 napi enum`
       （复用 `python/build.rs` 模式，见 `build.rs 各写一份`）。
-- [ ] 2.2 新增 `node/src/enums.rs`：`include!` 生成的枚举；`node/src/lib.rs` 改用本地生成
+- [x] 2.2 新增 `node/src/enums.rs`：`include!` 生成的枚举；`node/src/lib.rs` 改用本地生成
       枚举，newtype `Frequency`/方法签名处经 core 已有 `from_ordinal()`/`FromStr` 做
       core↔node 枚举转换（JS 公开面 `FrequencyUnit.GHz` 不变）。
-- [ ] 2.3 `node/src/lib.rs`：加 `#[napi] fn frequency_units()`/`live_count()` wrapper 调用
+- [x] 2.3 `node/src/lib.rs`：加 `#[napi] fn frequency_units()`/`live_count()` wrapper 调用
       core 纯函数（见 `frequency_units/live_count 留 core`）。
-- [ ] 2.4 `node/Cargo.toml`：删对 core 的 `features=["node"]`（保留 `native-http`）。
-- [ ] 2.5 先写失败测试再补实现：`node/test/` 逐 variant 加 `FrequencyUnit`/`WavelengthUnit`
+- [x] 2.4 `node/Cargo.toml`：删对 core 的 `features=["node"]`（保留 `native-http`）。
+- [x] 2.5 先写失败测试再补实现：`node/test/` 逐 variant 加 `FrequencyUnit`/`WavelengthUnit`
       传入用例，使生成枚举进 node 覆盖率分母后仍达地板。
-- [ ] 2.6 验证：`pnpm -C node build:debug` 重新生成 `.d.ts` 成员集合与现状一致；
+- [x] 2.6 验证：`pnpm -C node build:debug` 重新生成 `.d.ts` 成员集合与现状一致；
       `pnpm -C node test:unit` 全绿。
 
 ## 3. 防漂移闸门（check_vocab.py 扩规则）
 
-- [ ] 3.1 `scripts/check_vocab.py`：新增「core 绑定符号禁用」规则，扫描范围含 `core/src/`
+- [x] 3.1 `scripts/check_vocab.py`：新增「core 绑定符号禁用」规则，扫描范围含 `core/src/`
       与 `core/Cargo.toml`（见 `闸门扫 Cargo.toml`），命中 napi/napi-derive/napi_derive/
       pyo3/pyclass/wasm_bindgen/js_sys/web_sys 任一子串即红（见 `闸门覆盖三端`），纯子串
       匹配连注释一起拦（见 `闸门连注释拦`）。挂点即 `check_vocab.py`（见 `闸门挂 check_vocab`）。
-- [ ] 3.2 `scripts/check_vocab.py` docstring：说明脚本管「绑定边界污染」两族（词汇手抄 +
+- [x] 3.2 `scripts/check_vocab.py` docstring：说明脚本管「绑定边界污染」两族（词汇手抄 +
       core 含绑定符号），保留现名不改名不动接线（见 `check_vocab 保留现名`）。
-- [ ] 3.3 新规则不补单测（见 `闸门不配单测`）：确认 `scripts/check_vocab.py` 不在
+- [x] 3.3 新规则不补单测（见 `闸门不配单测`）：确认 `scripts/check_vocab.py` 不在
       `pyproject.toml` `[tool.coverage.run].source` 评分清单内。
-- [ ] 3.4 验证：向 `core/src/frequency.rs` 临时注入 `napi` 子串，`pnpm check` 红报行号；
+- [x] 3.4 验证：向 `core/src/frequency.rs` 临时注入 `napi` 子串，`pnpm check` 红报行号；
       还原后 `pnpm check` 绿。
 
 ## 4. spec 与文档同步
 
-- [ ] 4.1 `openspec/specs/workspace-layout/spec.md`：把「core 零绑定依赖」不变式从
+- [x] 4.1 `openspec/specs/workspace-layout/spec.md`：把「core 零绑定依赖」不变式从
       browser/python 扩到 node（见 `不变式写 workspace-layout`），与本 change delta 一致。
-- [ ] 4.2 `openspec/specs/frequency-unit/spec.md`：「跨端零手抄暴露」Node 侧机制改为
+- [x] 4.2 `openspec/specs/frequency-unit/spec.md`：「跨端零手抄暴露」Node 侧机制改为
       build.rs 生成，与 delta 一致。
-- [ ] 4.3 本 change 单 change 全包不拆（见 `单 change 不拆`）。
+- [x] 4.3 本 change 单 change 全包不拆（见 `单 change 不拆`）。
 
 ## 5. 收尾闸门与打勾（逐锚点）
 

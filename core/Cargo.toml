@@ -12,12 +12,8 @@ description = "netwave core: network scattering-parameter math (scaffold)"
 num-complex = "0.4"
 strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
-# Optional binding deps: core attaches #[cfg_attr(feature = ...)] macros to its
-# own types so bindings are registered at link time with zero glue-crate code.
-# napi attributes stay on core types behind the `node` feature; python bindings
-# live in the python crate.
-napi = { version = "3", features = ["napi9"], optional = true }
-napi-derive = { version = "3", optional = true }
+# Core is a pure math library: zero binding deps. Every binding (python, node,
+# browser) lives in its own crate and attaches its own macros to its own types.
 # from_url backend, cfg-gated by target so the wasm artifact never links reqwest
 # (CI asserts the wasm32 dependency tree). The browser reaches from_url through
 # its own fetch glue and calls core's from_text, so core has no wasm HTTP path.
@@ -26,7 +22,6 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls"], o
 tokio = { version = "1", optional = true }
 
 [features]
-node = ["dep:napi", "dep:napi-derive"]
 # Native HTTP for from_url (reqwest + rustls, no system OpenSSL).
 native-http = ["dep:reqwest", "dep:tokio"]
 # Test-only: httpmock server for from_url unit tests (native).

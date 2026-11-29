@@ -5,11 +5,6 @@ use std::str::FromStr;
 
 use strum::{AsRefStr, EnumIter};
 
-// With the `node` feature the same items carry napi attributes; the enum
-// becomes a numeric JS enum (units cross the worker boundary as numbers).
-#[cfg(feature = "node")]
-use napi_derive::napi;
-
 /// Re-exported so callers can invoke [`FrequencyUnit::iter`] without adding
 /// a direct `strum` dependency (the trait must be in scope for method call
 /// syntax).
@@ -64,16 +59,15 @@ impl FromStr for FrequencyUnit {
 ///
 /// The variant name IS the canonical spelling (`kHz` = kilo + hertz,
 /// multiplier 10^3). This enum is the only place any unit name appears in
-/// the repository; each binding's enum (pyclass / napi) is generated
-/// mechanically from this definition, never by copying a name list.
+/// the repository; each binding's enum is generated mechanically from
+/// this definition, never by copying a name list.
 /// Multipliers are exact powers of ten (10^3n), representable bit-exactly
 /// in f64 — see [`FrequencyUnit::multiplier`].
 // `kHz` is the correct SI spelling (lowercase prefix k); the Rust naming
 // convention cannot apply to unit symbols.
 #[allow(non_camel_case_types)]
-// The node/browser enum is generated at build time from this definition
-// (napi derive / gen_values), so core carries no python or wasm attribute.
-#[cfg_attr(feature = "node", napi)]
+// The binding-side enums are generated at build time from this definition,
+// so core carries no binding attribute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, EnumIter)]
 pub enum FrequencyUnit {
     /// Hertz, 10^0 — the canonical storage unit of the frequency axis.
@@ -144,7 +138,6 @@ impl FromStr for WavelengthUnit {
 /// deliberately NOT named `LengthUnit` — in RF contexts "length" means
 /// transmission-line length, a different quantity.
 #[allow(non_camel_case_types)]
-#[cfg_attr(feature = "node", napi)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, EnumIter)]
 pub enum WavelengthUnit {
     /// Metre, 10^0 — the canonical SI unit of wavelength.
@@ -195,7 +188,6 @@ impl WavelengthUnit {
 /// This is the only self-discovery channel for bindings to enumerate units.
 /// (`String` rather than `&'static str`: strum's generated `as_ref` borrows
 /// `&self`, so owned strings are the cheapest honest signature.)
-#[cfg_attr(feature = "node", napi)]
 pub fn frequency_units() -> Vec<String> {
     FrequencyUnit::iter()
         .map(|u| u.as_ref().to_owned())
@@ -208,9 +200,9 @@ pub fn frequency_units() -> Vec<String> {
 // compiled: `Frequency` is a large object (a whole sweep's `Vec<f64>`) built
 // and dropped once, so one atomic increment/decrement is negligible next to
 // that allocation.
-// u32 (not usize): napi maps usize to JS bigint but wasm maps it to number;
-// u32 is exact in f64 so both bindings expose a plain number (cross-end
-// type parity, ironclad rule 9).
+// u32 (not usize): the JS bindings map usize to bigint but wasm maps it to
+// number; u32 is exact in f64 so every binding exposes a plain number
+// (cross-end type parity, ironclad rule 9).
 static LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// How many [`Frequency`] instances are currently alive. Test-only witness:
@@ -218,7 +210,6 @@ static LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0)
 ///
 /// Read-only diagnostic probe: holds no data, no side effects. Always
 /// compiled (see [`LIVE`]).
-#[cfg_attr(feature = "node", napi)]
 pub fn live_count() -> u32 {
     LIVE.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -226,8 +217,8 @@ pub fn live_count() -> u32 {
 /// A frequency sweep: the in-memory data model's frequency axis.
 ///
 /// The core owns the sweep's `Vec<f64>` and reclaims it through `Drop`
-/// (RAII). The class is exported from all three package entries (Python
-/// pyclass, node napi, browser wasm + TS shell) with its functional surface
+/// (RAII). The class is exported from all three package entries (Python,
+/// node, browser + TS shell) with its functional surface
 /// (`f`/`f_scaled`/`w`/`wavelength`/`unit`/`copy`/`Display`) complete.
 ///
 /// # Memory contract
@@ -240,10 +231,9 @@ pub fn live_count() -> u32 {
 /// - In wasm, `Drop` returns bytes to the allocator's free list; the linear
 ///   memory high-water mark does NOT shrink. That is why reclamation is
 ///   observed through [`live_count`], not by watching memory size.
-// The Rust type is plain (no binding attributes): the wasm/napi class
-// wrappers live in the glue crates, where each binding's macro decorates the
-// impl its own way (the wasm macro marks the impl block, napi marks each
-// method — they cannot share one cfg_attr'd impl).
+// The Rust type is plain (no binding attributes): the class wrappers live
+// in the glue crates, where each binding's macro decorates the impl its own
+// way — the macros cannot share one attribute-annotated impl.
 pub struct Frequency {
     /// Frequency points in hertz (canonical storage unit, governance rule 1).
     f_hz: Vec<f64>,

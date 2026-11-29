@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Grep gate: no hand-copied frequency-unit string literals in the binding
-sources (spec: frequency-unit "vocabulary single source").
+"""Binding-boundary grep gate: two rules, one per pollution family.
 
     python3 scripts/check_vocab.py
 
-The unit vocabulary lives ONLY in the core enum; every binding surface
-discovers it by reflection (pyo3 / napi / wasm-bindgen) and every type
-artifact (.pyi / .d.ts) is generated at build time. A unit name written as
-a string literal in a binding source is a hand-copy that can silently drift
-from core, so this gate fails the build on any occurrence.
+Rule 1 — vocabulary hand-copy: the unit vocabulary lives ONLY in the core
+enum; every binding surface discovers it by reflection (pyo3 / napi /
+wasm-bindgen) and every type artifact (.pyi / .d.ts) is generated at build
+time. A unit name written as a string literal in a binding source is a
+hand-copy that can silently drift from core, so this gate fails the build
+on any occurrence.
 
-Scanned (binding source only):
+Rule 2 — core binding symbols: core is a pure math library, so `core/src/`
+and `core/Cargo.toml` MUST NOT contain any binding symbol or dependency
+(napi / pyo3 / wasm-bindgen families, spec: workspace-layout "core zero
+binding deps"). Plain substring match, comments included.
+
+Scanned (Rule 1, binding source only):
     python/src, python/netwave, python/scripts, node/src
+Scanned (Rule 2, core purity):
+    core/src (all files), core/Cargo.toml
 
 Exempt by design:
     - build artifacts (.pyi / .d.ts / generated glue): generated, not
@@ -43,6 +50,24 @@ SCAN_DIRS = ("python/src", "python/netwave", "python/scripts", "node/src")
 # Extensions that are binding source (generated .pyi/.d.ts are excluded).
 SOURCE_SUFFIXES = (".rs", ".py", ".ts", ".mts", ".cts", ".mjs", ".cjs", ".js")
 
+# Rule 2 — binding-boundary pollution: core is a pure math library, so its
+# source and manifest MUST NOT reference any binding symbol or dependency.
+# Plain substring match, comments included, so a binding name in a core
+# comment is also red. The tokens are precise enough to spare the legitimate
+# `wasm32` target cfg.
+BINDING_TOKENS = (
+    "napi",
+    "pyo3",
+    "pyclass",
+    "wasm_bindgen",
+    "wasm-bindgen",
+    "js_sys",
+    "web_sys",
+)
+# core paths scanned for binding symbols (source dir + the manifest).
+CORE_SRC_DIR = "core/src"
+CORE_MANIFEST = "core/Cargo.toml"
+
 
 def main() -> int:
     bad = 0
@@ -60,9 +85,27 @@ def main() -> int:
                 if PATTERN.search(line):
                     print(f"VOCAB DRIFT {path}:{lineno}: {line.strip()}")
                     bad += 1
+    # Rule 2: core source + manifest carry no binding symbol.
+    core_files = []
+    core_dir = ROOT / CORE_SRC_DIR
+    if not core_dir.is_dir():
+        print(f"VOCAB GATE: core dir missing: {CORE_SRC_DIR}", file=sys.stderr)
+        return 1
+    core_files.extend(p for p in core_dir.rglob("*") if p.is_file())
+    manifest = ROOT / CORE_MANIFEST
+    if not manifest.is_file():
+        print(f"VOCAB GATE: core manifest missing: {CORE_MANIFEST}", file=sys.stderr)
+        return 1
+    core_files.append(manifest)
+    for path in sorted(core_files):
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), start=1):
+            hit = next((tok for tok in BINDING_TOKENS if tok in line), None)
+            if hit:
+                print(f"CORE BINDING SYMBOL {path}:{lineno}: {hit}: {line.strip()}")
+                bad += 1
     print(
         f"scanned {scanned} binding source files;",
-        "OK" if bad == 0 else f"{bad} hand-copied unit literal(s)",
+        "OK" if bad == 0 else f"{bad} violation(s)",
     )
     return 1 if bad else 0
 

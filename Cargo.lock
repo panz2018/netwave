@@ -1223,8 +1223,6 @@ version = "0.0.1"
 dependencies = [
  "criterion",
  "httpmock",
- "napi",
- "napi-derive",
  "num-complex",
  "reqwest",
  "strum",
