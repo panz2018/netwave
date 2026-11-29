@@ -24,8 +24,8 @@ llvm-cov honors no line-level exclusion marker (LCOV_EXCL_* is lcov-perl
 only; `#[coverage(off)]` is nightly-only, LL-020), so the grading layer
 exempts such lines by triple condition: missed in the report + the source
 line is the macro attribute + the next code line (skipping attrs/comments)
-starts `impl`. A missed line whose source cannot be read is never exempted
-— it stays missed and is reported as unverifiable.
+starts `impl` or a function signature. A missed line whose source cannot be
+read is never exempted — it stays missed and is reported as unverifiable.
 
 Two further exemptions cover structurally-unreachable lines that llvm-cov
 1.100 stopped reporting as covered (an earlier toolchain's false-positive
@@ -40,6 +40,12 @@ with no line-number whitelist):
 - continuation artifact: a branch-free continuation line of a multi-line
   statement that demonstrably executed (a sibling line in the same statement
   is hit), so its 0 count is a region non-merge artifact, not a gap.
+- napi free-function attribute: a `#[napi]` attribute on a free function
+  carries the same never-merging region as on an `impl` block (rustc#79651) —
+  the macro moves the function into a generated extern "C" wrapper, so the
+  attribute line shows 0 even when the function ran. Exempted when the next
+  code line is a `fn`/`pub fn`; the body lines report independently, so an
+  untested function's body stays at 0 and red.
 
 Both refuse to widen: a `.map_err(` on a non-deriving call, a continuation
 that opens a branch or carries a closure param, and a whole unexecuted
@@ -143,13 +149,22 @@ _ARTIFACT_REASON = (
     "multi-line statement region non-merge artifact: the statement executed "
     "(a sibling line is hit) and this branch-free continuation carries no region"
 )
+_NAPI_FN_REASON = (
+    "napi free-function attribute: the macro moves the function into a "
+    "generated extern wrapper, so the #[napi] attribute line is a region that "
+    "never merges back from the generated wrapper, rustc#79651"
+)
 
 
 def _exemption_reason(lines: list[str], lineno: int, hits: dict[int, int]) -> str | None:
     """Reason string if this missed line is structurally unreachable, else None."""
     stripped = lines[lineno - 1].strip()
-    if _MACRO_ATTR.match(stripped) and _next_code_line(lines, lineno - 1).startswith("impl"):
-        return _MACRO_REASON
+    if _MACRO_ATTR.match(stripped):
+        nxt = _next_code_line(lines, lineno - 1)
+        if nxt.startswith("impl"):
+            return _MACRO_REASON
+        if nxt.startswith(("fn ", "pub fn ")):
+            return _NAPI_FN_REASON
     if _PYCLASS_ATTR.match(stripped) and _next_code_line(lines, lineno - 1).startswith("pub enum"):
         return _PYCLASS_ENUM_REASON
     if _is_defensive_err(lines, lineno):

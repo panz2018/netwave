@@ -154,16 +154,39 @@ class TestMacroAttributeExemption:
         assert f"missed {src}: [1]" in out
         assert "exempted" not in out
 
-    def test_macro_attribute_before_fn_stays_red(self, tmp_path, capsys):
-        # A macro attribute on a plain fn is a real untested line: the
-        # exemption requires the next code line to be `impl`.
-        src = _src(tmp_path, "glue.rs", ["#[napi]", "fn from_url() {}", "}"])
-        files = {src: {"1": "0/1", "2": "1/1"}}
-        path = _report(tmp_path, "coverage-glue.json", files)
+    def test_napi_before_fn_is_exempted(self, tmp_path, capsys):
+        # A `#[napi]` attribute on a free function carries the same non-merging
+        # region as on an impl block (rustc#79651): the macro moves the
+        # function into a generated extern wrapper, so the attribute line shows
+        # 0 even when the function runs. Exempted when the next code line is a
+        # fn/pub fn (the body lines report independently and catch untested fns).
+        src = _src(
+            tmp_path,
+            "lib.rs",
+            ["#[napi]", "pub fn frequency_units() -> Vec<String> {", "    core::units()", "}"],
+        )
+        files = {src: {"1": "0/1", "2": "1/1", "3": "5/1"}}
+        path = _report(tmp_path, "coverage-native.json", files)
+        assert coverage_gate.main([path, "100"]) == 0
+        out = capsys.readouterr().out
+        assert "3/3 = 100.00%" in out
+        assert f"exempted {src}: [1]" in out
+
+    def test_napi_free_fn_untested_body_stays_red(self, tmp_path, capsys):
+        # The attribute line is exempted (it is a non-merging region), but an
+        # untested free function's body line is still 0 and stays red — the
+        # exemption never hides a genuinely untested function body.
+        src = _src(
+            tmp_path,
+            "lib.rs",
+            ["#[napi]", "pub fn never_called() -> u32 {", "    0", "}"],
+        )
+        files = {src: {"1": "0/1", "2": "1/1", "3": "0/1"}}
+        path = _report(tmp_path, "coverage-native.json", files)
         assert coverage_gate.main([path, "100"]) == 1
         out = capsys.readouterr().out
-        assert f"missed {src}: [1]" in out
-        assert "exempted" not in out
+        assert f"missed {src}: [3]" in out
+        assert f"exempted {src}: [1]" in out
 
     def test_non_macro_attribute_stays_red(self, tmp_path, capsys):
         src = _src(tmp_path, "glue.rs", ["#[derive(Debug)]", "impl S {", "}"])
