@@ -812,10 +812,11 @@ change 的 Prior art，不入宪法正文。
   - 相对路径判存在时 MUST 依次尝试仓库根、文件所在目录、最近的含 `package.json` 或
     `Cargo.toml` 的祖先目录——包内/crate 内相对路径（如 `browser/dist/values.generated.mjs`、
     `core/scripts/dump.rs`）真实存在，不解析即误红。
-- **apply 层** `scripts/check_proposal.py`：`旧名清零`/`引用归位` 两条锚点的退役清单
-  MUST 由脚本从本次 diff 推导——改名/移动/删除的文件路径、这些路径的 basename（仅当该
-  basename 在全仓历史中唯一对应被改名者）、`package.json` script 键差集、`Cargo.toml`
-  features/members 键差集。MUST NOT 由 agent 手写清单。打勾项由脚本自己全仓 grep
+- **apply 层** `scripts/check_proposal.py`：`旧名清零` 锚点的退役清单（改名/移动/删除的
+  文件路径、这些路径的 basename（仅当该 basename 在全仓历史中唯一对应被改名者）、
+  `package.json` script 键差集、`Cargo.toml` features/members 键差集）与 `引用归位`
+  锚点的搬动文件清单（改名/移动/删除的文件路径）MUST 由脚本从本次 diff 推导。
+  MUST NOT 由 agent 手写清单。打勾项由脚本自己全仓 grep
   判卷（扫描域含 `Plan/` 与代码注释，排除 `openspec/changes/archive/`、
   `target*`、`dist`、`node_modules`、`.venv`、`coverage`），命中即红并报文件+行号。
 

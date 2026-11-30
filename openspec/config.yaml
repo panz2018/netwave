@@ -77,16 +77,18 @@ operations:
         scripts/check_proposal.py 从本 change 首提交父起的 diff 机器推导并自己全仓 grep
         判卷，活文件残留旧名即红报文件行号——完成 = 该闸门 exit 0（判卷由脚本承担，
         agent 不手写清单也不自报 grep）。该清单为空（纯新增/纯内容修改）时无残留可清，
-        闸门即放行。本条是 AGENTS.md「改动波及面必须改全」在 apply 期
+        闸门即放行。本条只清退役旧名残留，搬动文件的位置/职责散文是否更新归
+        `引用归位`。本条是 AGENTS.md「改动波及面必须改全」在 apply 期
         的可执行化（锚点 `旧名清零`）
       - 本次改动若含改名/移动/删除的文件（即从本 change 首提交父起的 diff 报出的项；
-        纯内容修改不在此列、无需改引用），apply 收尾（三轴 review
-        之前）MUST 对该清单里每个文件 grep 全仓 spec 与文档中描述该文件位置/
-        职责的散文（如「住在 core」「导出含 X」），逐条确认已随改动更新——
-        事实陈述变陈旧即死引用，MUST 改。完成 = 门禁 scripts/check_proposal.py
-        exit 0——它从本 change 首提交父起的 diff 机器推导该清单每个文件路径并核对
-        清单完整性（申报由脚本承担，agent 不手写），散文是否真更新属语义留 review；
-        该清单为空（纯新增/纯内容修改）时闸门即放行（锚点 `引用归位`）
+        纯内容修改不在此列、无需改引用），这些文件构成「搬动文件清单」。apply 收尾
+        （三轴 review 之前）MUST 对搬动文件清单里每个文件 grep 全仓 spec 与文档中
+        描述该文件位置/职责的散文（如「住在 core」「导出含 X」），逐条确认已随改动
+        更新——事实陈述变陈旧即死引用，MUST 改。完成 = 门禁 scripts/check_proposal.py
+        exit 0——它从本 change 首提交父起的 diff 机器推导搬动文件清单每个文件路径并
+        核对清单完整性（申报由脚本承担，agent 不手写），散文是否真更新属语义留 review；
+        搬动文件清单为空（纯新增/纯内容修改）时闸门即放行。本条只核对搬动文件是否
+        登记并改散文，退役旧名残留归 `旧名清零`（锚点 `引用归位`）
       - apply 收尾（check:outdated 之前）MUST 按 governance spec
         「元规则 review 三轴」对照本 change 工件（proposal/specs/design/
         tasks）审实现 diff，diff 文件集逐文件对上 tasks.md，对不上即越权、
