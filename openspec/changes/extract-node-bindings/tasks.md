@@ -71,8 +71,10 @@
 - [x] 5.7 体检：对触碰文件全文只读体检（health-check spec apply 态），发现落 Plan/
       等点名，不阻塞（锚点 `体检`）。coverage_gate.py 豁免逻辑与 docstring 已对账一致，无发现。
 - [x] 5.8 迟到追加：复查 proposal.md `## 已定裁决` 每个关键词载体任务已打勾，未打勾即红
-      （锚点 `迟到追加`）。12 条裁决关键词均有对应已打勾载体任务。
+      （锚点 `迟到追加`）。13 条裁决关键词均有对应已打勾载体任务。
 - [x] 5.9 `pnpm check:md` 全绿（改任何 .md 后必跑）。
 - [x] 5.10 最后一项：跑 `pnpm check:outdated` 并按 dependency-upgrade spec「apply 末尾
       体检与升级预授权」消化所报 LAG（升级 + 全闸门 + 四端对拍），复跑至退出码 0
       （SUMMARY 归零）（锚点 `check:outdated`）。SUMMARY: 0 LAG，无需升级。
+- [x] 5.11 `跳过归档体检`：本 change 归档时跳过 health-check spec archive 态体检（全项目
+      存量扫描）；apply 态体检已做见 5.7，不受本裁决影响。

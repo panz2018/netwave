@@ -103,3 +103,5 @@ core 现为纯数学库（wasm/python 侧已清零），但 node 绑定仍往 co
 - `单 change 不拆`：迁移 + spec 扩写 + 闸门 = 同一个 change，避免先迁后补闸的裸奔窗口。
 - `build.rs 各写一份`：node/build.rs 自实现生成逻辑，不与 python 抽公共 crate 共享（输出
   类型不同，强行共享增耦合）。
+- `跳过归档体检`：本 change 跳过 health-check spec archive 态体检（归档后全项目存量扫描），
+  apply 态体检（任务 5.7）照常执行不受影响。
