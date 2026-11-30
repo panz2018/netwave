@@ -4,9 +4,10 @@
     python3 scripts/check_vocab.py
 
 Rule 1 — vocabulary hand-copy: the unit vocabulary lives ONLY in the core
-enum; every binding surface discovers it by reflection (pyo3 / napi /
-wasm-bindgen) and every type artifact (.pyi / .d.ts) is generated at build
-time. A unit name written as a string literal in a binding source is a
+enum; every binding crate generates its enum from core at build time
+(python/node build.rs emit the pyo3/napi enums, browser gen_values extracts
+members) and every type artifact (.pyi / .d.ts) is generated at build time.
+A unit name written as a string literal in a binding source is a
 hand-copy that can silently drift from core, so this gate fails the build
 on any occurrence.
 
