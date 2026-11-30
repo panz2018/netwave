@@ -79,29 +79,92 @@ DECISION_SECTION = "已定裁决"
 DECISION_KEYWORD = re.compile(r"^-\s*`([^`]+)`：")
 TASK_LINE = re.compile(r"^\s*-\s*\[([ xX])\]")
 
-# Reference-relocation rule: when a change renames/deletes/moves files, the
+# Reference-relocation rule: when a change renames/moves/deletes files, the
 # `引用归位` closing task must list every such file so its prose references in
-# specs/docs get updated. The authoritative file set is `git diff --name-status
-# HEAD` (R/D entries; pure content edits M are out of scope — they change no
-# reference). The gate checks list completeness only; whether the prose was
-# actually updated is a semantic judgement left to review. This couples the gate
-# to git state, so the step must run before commit (after commit `git diff HEAD`
-# is empty and there is nothing to cross-check).
+# specs/docs get updated. The authoritative file set is the diff from this
+# change's baseline (renamed/moved/deleted entries; pure content edits are out
+# of scope — they change no reference). The gate checks list completeness only;
+# whether the prose was actually updated is a semantic judgement left to review.
 RELOCATE_ANCHOR = "引用归位"
-NOT_APPLICABLE = {"不适用", "不适用。", "不适用."}
+
+# Phrases an agent might write to waive a closing step. They are not a
+# self-report exit: when the machine-derived list is non-empty, declaring one of
+# these is itself red (see check_reference_relocation / check_old_names_cleared).
+_NOT_APPLICABLE_PHRASES = ("不适用。", "不适用.", "不适用")
+
+# Spans that are *discussion* of the waiver, not a waiver declaration: 「...」
+# quotes and `...` backticks. Stripped before scanning so a task that talks about
+# removing the 不适用 exit (e.g. 「记不适用」, `删除不适用出口`) is not mistaken for
+# one that declares 不适用.
+_QUOTED_SPAN = re.compile(r"「[^」]*」|`[^`]*`")
 
 
-def renamed_or_deleted_files():
-    """Return the set of file paths git reports as renamed or deleted against
-    HEAD (R/D entries; renames contribute both old and new paths). Empty when
-    git is unavailable, the tree is clean, or only adds/modifies exist — in
-    those cases there is nothing for the `引用归位` step to list."""
+def _declares_not_applicable(blob: str) -> bool:
+    """True when the task text waives the step with a bare 不适用 declaration.
+    Mentions inside 「」 quotes or backticks are stripped first, so prose that
+    merely discusses the 不适用 exit does not count as declaring it."""
+    stripped = _QUOTED_SPAN.sub("", blob)
+    return any(phrase in stripped for phrase in _NOT_APPLICABLE_PHRASES)
+
+
+# Emitted when the baseline cannot be derived and the gate falls back to HEAD,
+# so committed renames/moves/deletes are silently out of scope for this run.
+_BASELINE_FALLBACK_NOTE = (
+    "check_proposal: 未能定位本 change 首提交，按 HEAD 核对，已提交改动不在核对范围内"
+)
+
+
+def _change_baseline(change_name):
+    """Diff baseline for one change: the commit just before this change's first
+    commit, so both committed and uncommitted renames/moves/deletes are visible.
+
+    Derived as the parent of the earliest commit touching
+    `openspec/changes/<name>/*`. Falls back to `HEAD` (with a stderr note, never
+    silent) when the change directory has no commit yet (drafting) or git cannot
+    answer. Known boundaries, accepted by design: a CI shallow clone cannot see
+    the first commit and falls back to HEAD; two changes whose commits interleave
+    on one long branch let each other's renames/moves/deletes leak into this diff
+    (a false red, never a miss); after archiving the pathspec no longer matches
+    the moved directory and falls back to HEAD."""
+    try:
+        out = subprocess.run(
+            [
+                "git",
+                "log",
+                "--format=%H",
+                "--reverse",
+                "--",
+                f"openspec/changes/{change_name}/*",
+            ],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        print(_BASELINE_FALLBACK_NOTE, file=sys.stderr)
+        return "HEAD"
+    commits = [ln for ln in out.splitlines() if ln.strip()]
+    if not commits:
+        print(_BASELINE_FALLBACK_NOTE, file=sys.stderr)
+        return "HEAD"
+    return f"{commits[0]}^"
+
+
+def renamed_or_deleted_files(change_name):
+    """Return the set of file paths the diff from this change's baseline reports
+    as renamed/moved/deleted (renames contribute both old and new paths). Empty
+    when git is unavailable, nothing changed against the baseline, or only
+    adds/modifies exist — in those cases there is nothing for `引用归位` to list."""
+    baseline = _change_baseline(change_name)
     try:
         # core.quotePath=false so non-ASCII paths print as raw UTF-8 (git's
         # default octal-quotes+wraps them in quotes, which would never match
-        # the plain path a task line lists).
+        # the plain path a task line lists). -M forces rename detection on so a
+        # move reports as one R entry (both paths) regardless of the user's
+        # diff.renames config.
         out = subprocess.run(
-            ["git", "-c", "core.quotePath=false", "diff", "--name-status", "HEAD"],
+            ["git", "-c", "core.quotePath=false", "diff", "-M", "--name-status", baseline],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -142,11 +205,11 @@ _GREP_SUFFIXES = (
 )
 
 
-def _diff_name_status():
-    """Raw `git diff --name-status HEAD` lines, or [] when git is unavailable."""
+def _diff_name_status(baseline):
+    """Raw `git diff -M --name-status <baseline>` lines, or [] when git is unavailable."""
     try:
         return subprocess.run(
-            ["git", "-c", "core.quotePath=false", "diff", "--name-status", "HEAD"],
+            ["git", "-c", "core.quotePath=false", "diff", "-M", "--name-status", baseline],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -156,11 +219,15 @@ def _diff_name_status():
         return []
 
 
-def _git_show(path: str):
-    """HEAD content of `path`, or None when it does not exist in HEAD."""
+def _git_show(baseline, path: str):
+    """Content of `path` at `baseline`, or None when it does not exist there."""
     try:
         return subprocess.run(
-            ["git", "show", f"HEAD:{path}"], cwd=ROOT, capture_output=True, text=True, check=True
+            ["git", "show", f"{baseline}:{path}"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout
     except (OSError, subprocess.CalledProcessError):
         return None
@@ -185,25 +252,25 @@ def _cargo_member_feature_keys(text: str):
     return keys
 
 
-def _manifest_key_removals():
-    """Identifiers removed from manifests by the working diff: package.json script
-    keys and Cargo.toml members/features present in HEAD but gone now."""
+def _manifest_key_removals(baseline):
+    """Identifiers removed from manifests by the diff: package.json script keys and
+    Cargo.toml members/features present at baseline but gone now."""
     removals = set()
-    for line in _diff_name_status():
+    for line in _diff_name_status(baseline):
         parts = line.split("\t")
         if not parts or parts[0].startswith("A"):
             continue  # added files retire nothing
         path = parts[-1]
         if path.endswith("package.json"):
             old, new = (
-                _pkg_script_keys(_git_show(path) or ""),
+                _pkg_script_keys(_git_show(baseline, path) or ""),
                 _pkg_script_keys(
                     (ROOT / path).read_text(encoding="utf-8") if (ROOT / path).is_file() else ""
                 ),
             )
         elif path.endswith("Cargo.toml"):
             old, new = (
-                _cargo_member_feature_keys(_git_show(path) or ""),
+                _cargo_member_feature_keys(_git_show(baseline, path) or ""),
                 (
                     _cargo_member_feature_keys((ROOT / path).read_text(encoding="utf-8"))
                     if (ROOT / path).is_file()
@@ -237,11 +304,11 @@ def _tracked_basenames():
     return counts
 
 
-def _retired_paths():
+def _retired_paths(baseline):
     """Old paths retired by the diff: rename 'from' side + deleted paths (the new
     path of a rename still exists, so it is not retired)."""
     paths = set()
-    for line in _diff_name_status():
+    for line in _diff_name_status(baseline):
         parts = line.split("\t")
         status = parts[0]
         if status.startswith("R") and len(parts) >= 3:
@@ -251,13 +318,14 @@ def _retired_paths():
     return paths
 
 
-def retired_names():
-    """Every identifier the working diff retires, for machine grading of 旧名清零:
-    retired full paths, uniquely-named retired basenames, and manifest key removals.
-    Empty when git is unavailable or the tree has no R/D/manifest-key change."""
-    names = set(_retired_paths()) | _manifest_key_removals()
+def retired_names(change_name):
+    """Every identifier the diff retires, for machine grading of 旧名清零: retired
+    full paths, uniquely-named retired basenames, and manifest key removals. Empty
+    when git is unavailable or the diff has no rename/move/delete/manifest-key change."""
+    baseline = _change_baseline(change_name)
+    names = set(_retired_paths(baseline)) | _manifest_key_removals(baseline)
     counts = _tracked_basenames()
-    for path in _retired_paths():
+    for path in _retired_paths(baseline):
         base = path.rsplit("/", 1)[-1]
         if counts.get(base, 0) <= 1:  # unique name -> short reference is a real signal
             names.add(base)
@@ -281,9 +349,10 @@ def _grep_roots():
 
 def check_old_names_cleared(change_dir):
     """Grade the `旧名清零` anchor by machine: when a checked task carries it, derive
-    the retired list from git diff and grep the live tree — any surviving reference
-    is red with file+line, regardless of what the agent listed. Dormant when the
-    anchor is absent or no task is checked (existence graded by check_guidance_coverage)."""
+    the retired list from this change's baseline diff and grep the live tree — any
+    surviving reference is red with file+line, regardless of what the agent listed.
+    The list is computed first: when it is non-empty, declaring 不适用 is itself red
+    (no self-report exit). Dormant when the anchor is absent or no task is checked."""
     if "旧名清零" not in guidance_anchors():
         return []
     tasks = change_dir / "tasks.md"
@@ -293,11 +362,14 @@ def check_old_names_cleared(change_dir):
     if not items:
         return []  # no checked 旧名清零 task yet -> nothing to grade
     blob = "\n".join(items)
-    if any(na in blob for na in NOT_APPLICABLE):
-        return []
-    names = retired_names()
+    names = retired_names(change_dir.name)
     if not names:
         return []  # pure add/modify change: nothing retired to clear
+    if _declares_not_applicable(blob):
+        return [
+            f"{_rel(change_dir)}: '旧名清零' declares 不适用 but the baseline diff "
+            f"retires {sorted(names)} — a non-empty retired list must be cleared, not waived"
+        ]
     errors = []
     for path in _grep_roots():
         try:
@@ -337,10 +409,10 @@ def _checked_item_texts(lines, anchor):
 
 def check_reference_relocation(change_dir):
     """Return errors for the `引用归位` rule on one change. Active only when
-    config.yaml declares the anchor. When git reports renamed/deleted files, a
-    checked `引用归位` task line must list every one of them (or declare
-    不适用); a missing path means a moved/renamed file's references were not
-    accounted for."""
+    config.yaml declares the anchor. The renamed/moved/deleted list is derived from
+    this change's baseline diff first; when it is non-empty, a checked `引用归位`
+    task must list every path — declaring 不适用 is itself red (no self-report exit).
+    A missing path means a moved/renamed file's references were not accounted for."""
     if RELOCATE_ANCHOR not in guidance_anchors():
         return []
     rel = _rel(change_dir)
@@ -351,13 +423,18 @@ def check_reference_relocation(change_dir):
     if not items:
         return []  # anchor coverage (existence) is graded by check_guidance_coverage
     blob = "\n".join(items)
-    if any(na in blob for na in NOT_APPLICABLE):
-        return []
-    missing = [p for p in sorted(renamed_or_deleted_files()) if p not in blob]
+    rd = sorted(renamed_or_deleted_files(change_dir.name))
+    if not rd:
+        return []  # nothing renamed/moved/deleted against the baseline -> nothing to list
+    if _declares_not_applicable(blob):
+        return [
+            f"{rel}: '引用归位' declares 不适用 but the baseline diff renames/moves/deletes "
+            f"{rd} — a non-empty list must be listed, not waived"
+        ]
+    missing = [p for p in rd if p not in blob]
     return [
-        f"{rel}: '引用归位' task does not list renamed/deleted file '{p}' "
-        "(every R/D file from `git diff --name-status HEAD` must appear in the "
-        "checked 引用归位 task, or it must declare 不适用)"
+        f"{rel}: '引用归位' task does not list renamed/moved/deleted file '{p}' "
+        "(every such file from the baseline diff must appear in the checked 引用归位 task)"
         for p in missing
     ]
 

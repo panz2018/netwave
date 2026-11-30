@@ -337,7 +337,7 @@ def _relocate_change(tmp_path: Path, relocate_line: str) -> Path:
 
 def test_relocate_lists_all_rd_files_passes(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
-        check_proposal, "renamed_or_deleted_files", lambda: {"a/old.py", "a/new.py"}
+        check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py", "a/new.py"}
     )
     change = _relocate_change(
         tmp_path,
@@ -347,49 +347,62 @@ def test_relocate_lists_all_rd_files_passes(tmp_path: Path, monkeypatch) -> None
 
 
 def test_relocate_rd_path_on_continuation_line_is_carrier(tmp_path: Path, monkeypatch) -> None:
-    # The 引用归位 item wraps across lines (the R/D path sits on an indented
-    # continuation) and a later task line follows. Exercises _checked_item_texts's
-    # continuation-append branch (cur += ...) and its flush-on-next-task branch
-    # (items.append when a new task line arrives while cur is set).
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: {"a/old.py"})
+    # The 引用归位 item wraps across lines (the renamed/moved/deleted path sits on an
+    # indented continuation) and a later task line follows. Exercises
+    # _checked_item_texts's continuation-append branch (cur += ...) and its
+    # flush-on-next-task branch (items.append when a new task line arrives while cur is set).
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py"})
     change = _relocate_change(
         tmp_path,
-        "- [x] 9.0 引用归位：R/D 清单见下行\n      `a/old.py` 散文已核。\n- [ ] 9.1 其他任务。",
+        "- [x] 9.0 引用归位：清单见下行\n      `a/old.py` 散文已核。\n- [ ] 9.1 其他任务。",
     )
     assert check_proposal.check_reference_relocation(change) == []
 
 
 def test_relocate_missing_rd_file_is_error(tmp_path: Path, monkeypatch) -> None:
     monkeypatch.setattr(
-        check_proposal, "renamed_or_deleted_files", lambda: {"a/old.py", "a/new.py"}
+        check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py", "a/new.py"}
     )
     change = _relocate_change(tmp_path, "- [x] 9.0 引用归位：只提 `a/new.py`。")
     errs = check_proposal.check_reference_relocation(change)
     assert any("a/old.py" in e for e in errs)
 
 
-def test_relocate_not_applicable_passes(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: {"a/old.py"})
+def test_relocate_not_applicable_with_list_is_error(tmp_path: Path, monkeypatch) -> None:
+    # The 不适用 self-report exit is gone: a non-empty list declared 不适用 is red.
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py"})
     change = _relocate_change(tmp_path, "- [x] 9.0 引用归位：不适用。")
+    errs = check_proposal.check_reference_relocation(change)
+    assert any("不适用" in e and "a/old.py" in e for e in errs)
+
+
+def test_relocate_quoted_not_applicable_mention_is_not_waiver(tmp_path: Path, monkeypatch) -> None:
+    # A task that merely *discusses* the 不适用 exit (inside 「」 quotes) is not a
+    # waiver declaration: with the list listed, it passes.
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py"})
+    change = _relocate_change(
+        tmp_path,
+        "- [x] 9.0 引用归位：删除「记不适用」措辞；`a/old.py` 散文已核。",
+    )
     assert check_proposal.check_reference_relocation(change) == []
 
 
 def test_relocate_no_checked_line_defers_to_coverage(tmp_path: Path, monkeypatch) -> None:
     # No checked 引用归位 task -> existence is graded elsewhere; no relocation error.
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: {"a/old.py"})
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a/old.py"})
     change = _relocate_change(tmp_path, "- [ ] 9.0 引用归位：待办。")
     assert check_proposal.check_reference_relocation(change) == []
 
 
 def test_relocate_no_rd_files_passes(tmp_path: Path, monkeypatch) -> None:
-    # Clean tree (no R/D): a checked 引用归位 line with no paths is fine.
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: set())
-    change = _relocate_change(tmp_path, "- [x] 9.0 引用归位：无改名删除移动。")
+    # Nothing renamed/moved/deleted against the baseline: a checked 引用归位 line is fine.
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: set())
+    change = _relocate_change(tmp_path, "- [x] 9.0 引用归位：无改名移动删除。")
     assert check_proposal.check_reference_relocation(change) == []
 
 
 def test_relocate_no_tasks_file_returns_empty(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: {"a.py"})
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a.py"})
     change = tmp_path / "c"
     change.mkdir()  # no tasks.md
     assert check_proposal.check_reference_relocation(change) == []
@@ -398,17 +411,23 @@ def test_relocate_no_tasks_file_returns_empty(tmp_path: Path, monkeypatch) -> No
 def test_relocate_inactive_when_anchor_absent(tmp_path: Path, monkeypatch) -> None:
     # config.yaml does not declare 引用归位 -> the rule is dormant.
     monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
-    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda: {"a.py"})
+    monkeypatch.setattr(check_proposal, "renamed_or_deleted_files", lambda name: {"a.py"})
     change = _relocate_change(tmp_path, "- [x] 9.0 引用归位：未列 a.py。")
     assert check_proposal.check_reference_relocation(change) == []
 
 
 def test_renamed_or_deleted_files_parses_r_and_d(monkeypatch) -> None:
-    class _Result:
-        stdout = "R100\tsrc/old.py\tsrc/new.py\nD\tgone.py\nM\tmod.py\n"
-
-    monkeypatch.setattr(check_proposal.subprocess, "run", lambda *a, **k: _Result())
-    assert check_proposal.renamed_or_deleted_files() == {
+    monkeypatch.setattr(
+        check_proposal.subprocess,
+        "run",
+        _Run(
+            {
+                "log --format=%H --reverse": "deadbeef\n",
+                "diff -M --name-status": "R100\tsrc/old.py\tsrc/new.py\nD\tgone.py\nM\tmod.py\n",
+            }
+        ),
+    )
+    assert check_proposal.renamed_or_deleted_files("some-change") == {
         "src/old.py",
         "src/new.py",
         "gone.py",
@@ -422,7 +441,53 @@ def test_renamed_or_deleted_files_swallows_git_error(monkeypatch) -> None:
         raise subprocess.CalledProcessError(128, ["git"])
 
     monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
-    assert check_proposal.renamed_or_deleted_files() == set()
+    assert check_proposal.renamed_or_deleted_files("some-change") == set()
+
+
+# --- baseline derivation (_change_baseline) ---------------------------------
+
+
+def test_change_baseline_uses_first_commit_parent(monkeypatch) -> None:
+    monkeypatch.setattr(
+        check_proposal.subprocess, "run", _Run({"log --format=%H --reverse": "abc123\n"})
+    )
+    assert check_proposal._change_baseline("some-change") == "abc123^"
+
+
+def test_change_baseline_no_commits_falls_back_head(monkeypatch) -> None:
+    monkeypatch.setattr(check_proposal.subprocess, "run", _Run({"log --format=%H --reverse": "\n"}))
+    assert check_proposal._change_baseline("some-change") == "HEAD"
+
+
+def test_change_baseline_git_error_falls_back_head(monkeypatch) -> None:
+    import subprocess
+
+    def _boom(*a, **k):
+        raise subprocess.CalledProcessError(128, ["git"])
+
+    monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
+    assert check_proposal._change_baseline("some-change") == "HEAD"
+
+
+def test_change_baseline_fallback_prints_stderr(monkeypatch, capsys) -> None:
+    monkeypatch.setattr(check_proposal.subprocess, "run", _Run({"log --format=%H --reverse": ""}))
+    assert check_proposal._change_baseline("some-change") == "HEAD"
+    assert "HEAD" in capsys.readouterr().err
+
+
+def test_change_baseline_uses_explicit_M(monkeypatch) -> None:
+    seen = []
+
+    def _run(cmd, *a, **k):
+        joined = " ".join(cmd)
+        seen.append(joined)
+        if "log --format=%H" in joined:
+            return type("R", (), {"stdout": "abc123\n"})()
+        return type("R", (), {"stdout": ""})()
+
+    monkeypatch.setattr(check_proposal.subprocess, "run", _run)
+    check_proposal.renamed_or_deleted_files("some-change")
+    assert any("diff -M --name-status abc123^" in c for c in seen)
 
 
 # --- machine-derived retired list (旧名清零 grading) --------------------------------
@@ -444,9 +509,9 @@ class _Run:
 
 def test_diff_name_status_parses_and_swallows(monkeypatch):
     monkeypatch.setattr(
-        check_proposal.subprocess, "run", _Run({"diff --name-status": "D\ta.py\nM\tb.py\n"})
+        check_proposal.subprocess, "run", _Run({"diff -M --name-status": "D\ta.py\nM\tb.py\n"})
     )
-    assert check_proposal._diff_name_status() == ["D\ta.py", "M\tb.py"]
+    assert check_proposal._diff_name_status("HEAD") == ["D\ta.py", "M\tb.py"]
 
     def _boom(*a, **k):
         import subprocess as sp
@@ -454,12 +519,12 @@ def test_diff_name_status_parses_and_swallows(monkeypatch):
         raise sp.CalledProcessError(128, ["git"])
 
     monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
-    assert check_proposal._diff_name_status() == []
+    assert check_proposal._diff_name_status("HEAD") == []
 
 
 def test_git_show_returns_and_swallows(monkeypatch):
     monkeypatch.setattr(check_proposal.subprocess, "run", _Run({"show": "hello\n"}))
-    assert check_proposal._git_show("a.py") == "hello\n"
+    assert check_proposal._git_show("HEAD", "a.py") == "hello\n"
 
     def _boom(*a, **k):
         import subprocess as sp
@@ -467,7 +532,7 @@ def test_git_show_returns_and_swallows(monkeypatch):
         raise sp.CalledProcessError(128, ["git"])
 
     monkeypatch.setattr(check_proposal.subprocess, "run", _boom)
-    assert check_proposal._git_show("a.py") is None
+    assert check_proposal._git_show("HEAD", "a.py") is None
 
 
 def test_pkg_script_keys_valid_and_bad():
@@ -494,7 +559,7 @@ def test_manifest_key_removals_pkg_and_cargo(tmp_path, monkeypatch):
     monkeypatch.setattr(
         check_proposal,
         "_diff_name_status",
-        lambda: [
+        lambda baseline: [
             "M\tp/package.json",
             "M\tc/Cargo.toml",
             "A\tnew/package.json",  # added -> skipped
@@ -504,13 +569,13 @@ def test_manifest_key_removals_pkg_and_cargo(tmp_path, monkeypatch):
     monkeypatch.setattr(
         check_proposal,
         "_git_show",
-        lambda p: (
+        lambda baseline, p: (
             '{"scripts": {"test": "x", "build:native": "y"}}'
             if p.endswith("package.json")
             else "[features]\nold = []\ngone = []\n"
         ),
     )
-    assert check_proposal._manifest_key_removals() == {"build:native", "gone"}
+    assert check_proposal._manifest_key_removals("HEAD") == {"build:native", "gone"}
 
 
 def test_tracked_basenames_counts_and_swallows(monkeypatch):
@@ -533,18 +598,19 @@ def test_retired_paths_r_and_d(monkeypatch):
     monkeypatch.setattr(
         check_proposal,
         "_diff_name_status",
-        lambda: ["R100\told.py\tnew.py", "D\tgone.py", "M\tmod.py"],
+        lambda baseline: ["R100\told.py\tnew.py", "D\tgone.py", "M\tmod.py"],
     )
-    assert check_proposal._retired_paths() == {"old.py", "gone.py"}
+    assert check_proposal._retired_paths("HEAD") == {"old.py", "gone.py"}
 
 
 def test_retired_names_unique_basename_only(monkeypatch):
-    monkeypatch.setattr(check_proposal, "_retired_paths", lambda: {"a/unique.rs", "b/spec.md"})
-    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda: set())
+    monkeypatch.setattr(check_proposal, "_change_baseline", lambda name: "HEAD")
+    monkeypatch.setattr(check_proposal, "_retired_paths", lambda b: {"a/unique.rs", "b/spec.md"})
+    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda b: set())
     monkeypatch.setattr(
         check_proposal, "_tracked_basenames", lambda: {"unique.rs": 1, "spec.md": 3}
     )
-    names = check_proposal.retired_names()
+    names = check_proposal.retired_names("some-change")
     assert "a/unique.rs" in names and "unique.rs" in names  # unique -> short name kept
     assert "spec.md" not in names  # non-unique basename -> short name dropped
 
@@ -553,12 +619,13 @@ def test_retired_names_same_name_live_file_not_short(monkeypatch):
     # A retired path whose basename still lives elsewhere (publish_shell.mjs moved
     # from typescript/scripts to browser/scripts) -> the short name is NOT retired,
     # so a live reference to the surviving file is not flagged.
+    monkeypatch.setattr(check_proposal, "_change_baseline", lambda name: "HEAD")
     monkeypatch.setattr(
-        check_proposal, "_retired_paths", lambda: {"typescript/scripts/publish_shell.mjs"}
+        check_proposal, "_retired_paths", lambda b: {"typescript/scripts/publish_shell.mjs"}
     )
-    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda: set())
+    monkeypatch.setattr(check_proposal, "_manifest_key_removals", lambda b: set())
     monkeypatch.setattr(check_proposal, "_tracked_basenames", lambda: {"publish_shell.mjs": 2})
-    names = check_proposal.retired_names()
+    names = check_proposal.retired_names("some-change")
     assert "typescript/scripts/publish_shell.mjs" in names  # full path still retired
     assert "publish_shell.mjs" not in names  # but the shared short name is not
 
@@ -606,23 +673,26 @@ def test_old_names_no_checked_item_defers(tmp_path, monkeypatch):
     assert check_proposal.check_old_names_cleared(change) == []
 
 
-def test_old_names_not_applicable_passes(tmp_path, monkeypatch):
+def test_old_names_not_applicable_with_list_is_error(tmp_path, monkeypatch):
+    # 不适用 is not a self-report exit: a non-empty retired list declared
+    # 不适用 is red.
     monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
-    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    monkeypatch.setattr(check_proposal, "retired_names", lambda name: {"a/old.py"})
     change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：不适用。")
-    assert check_proposal.check_old_names_cleared(change) == []
+    errs = check_proposal.check_old_names_cleared(change)
+    assert any("不适用" in e and "a/old.py" in e for e in errs)
 
 
 def test_old_names_no_retired_passes(tmp_path, monkeypatch):
     monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
-    monkeypatch.setattr(check_proposal, "retired_names", lambda: set())
+    monkeypatch.setattr(check_proposal, "retired_names", lambda name: set())
     change = _old_names_change(tmp_path, "- [x] 9.0 旧名清零：纯新增。")
     assert check_proposal.check_old_names_cleared(change) == []
 
 
 def test_old_names_surviving_reference_is_red(tmp_path, monkeypatch):
     monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
-    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    monkeypatch.setattr(check_proposal, "retired_names", lambda name: {"a/old.py"})
     hit = tmp_path / "doc.md"
     hit.write_text("intro\nsee a/old.py here\n", encoding="utf-8")
     monkeypatch.setattr(check_proposal, "_grep_roots", lambda: [hit])
@@ -633,7 +703,7 @@ def test_old_names_surviving_reference_is_red(tmp_path, monkeypatch):
 
 def test_old_names_unreadable_file_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(check_proposal, "guidance_anchors", lambda: ["旧名清零"])
-    monkeypatch.setattr(check_proposal, "retired_names", lambda: {"a/old.py"})
+    monkeypatch.setattr(check_proposal, "retired_names", lambda name: {"a/old.py"})
     bad = tmp_path / "bin.md"
     bad.write_bytes(b"\xff\xfe not utf8 a/old.py")  # UnicodeDecodeError on read
     monkeypatch.setattr(check_proposal, "_grep_roots", lambda: [bad])
