@@ -188,9 +188,10 @@ property，`f` 为拷贝语义访问器（非零拷贝共享视图，依据 scik
 
 ### Requirement: 跨端词汇零手抄
 
-跨端共享的枚举词汇与常量表 MUST 在 core 定义一次，经绑定宏反射（pyo3 `add_class`、
-napi 生成 `.d.ts`）或构建期机械抽取（browser 端从 core enum 抽成员名与 ordinal，
-落 `values.generated.mjs`）或 core 透传函数自我发现地暴露到三端。py/ts 源码
+跨端共享的枚举词汇与常量表 MUST 在 core 定义一次，经各绑定 crate 构建期机械抽取
+（python/node 的 `build.rs` 读 core enum 生成带 `#[pyclass]`/`#[napi]` 的枚举，
+browser 端从 core enum 抽成员名与 ordinal 落 `values.generated.mjs`）或 core
+透传函数自我发现地暴露到三端。py/ts 源码
 与手写声明文件 MUST NOT 手抄成员列表、字符串表或数值表；新增词汇 MUST 只改 core
 一处，三端经重新构建自动一致。
 

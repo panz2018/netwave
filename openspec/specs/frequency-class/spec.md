@@ -126,8 +126,9 @@ IDE 词汇校验 + 零手抄，design.md 立案）。setter MUST 收 enum 或字
 
 波长单位词汇 MUST 在 core 以单一 enum `WavelengthUnit` 定义，变体恰为
 `m/cm/mm/um/nm`（倍率 $10^{0}/10^{-2}/10^{-3}/10^{-6}/10^{-9}$，SI 词头精确），
-穷尽 `multiplier`（加变体漏配编译失败），`FromStr` 大小写不敏感。经绑定宏反射
-三端零手抄（照 `FrequencyUnit` 形态）。作用域限波长 API，MUST NOT 命名
+穷尽 `multiplier`（加变体漏配编译失败），`FromStr` 大小写不敏感。经
+`python/build.rs`/`node/build.rs` 构建期读 core enum 生成带 `#[pyclass]`/`#[napi]`
+的枚举三端零手抄（照 `FrequencyUnit` 形态）。作用域限波长 API，MUST NOT 命名
 `LengthUnit`（RF 语境 length=线长歧义）。
 
 #### Scenario: 三端成员集合相等
