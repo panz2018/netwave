@@ -263,3 +263,9 @@ MUST 全住 `node/` crate。三端对 core 的依赖 MUST 零绑定 feature（py
   `scripts/check_vocab_types.py` 引用的 browser 产物路径
 - **THEN** 全部指向 `browser/dist/`，无一处读 typescript/dist 下的 browser
   产物副本；browser 端 dump 脚本位于 `browser/scripts/`
+
+#### Scenario: 绑定符号污染闸门常驻 pnpm check
+
+- **WHEN** 向 `core/src/` 任一源文件或 `core/Cargo.toml` 注入 napi/pyo3/wasm_bindgen
+  绑定符号
+- **THEN** `pnpm check`（经 `scripts/check_vocab.py`）当场红报文件行号，无需构建任何产物
