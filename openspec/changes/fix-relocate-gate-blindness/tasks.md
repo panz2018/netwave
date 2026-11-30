@@ -97,3 +97,12 @@
       验证: `pnpm check:outdated` 绿
 - [x] 5.9 `跳过归档体检`：本 change 归档时跳过 health-check spec archive 态体检（全项目
       存量扫描）；apply 态体检见 5.6，不受本裁决影响。
+
+## 6. 两条闸门措辞消歧（迟到追加）
+
+- [x] 6.1 落地 `清单专名化`：`openspec/config.yaml` 的 `引用归位` 段把"该清单"改称
+      「搬动文件清单」、`旧名清零` 段沿用「退役清单」，两段各加一句交叉指针点明分工；
+      `openspec/specs/project-governance/spec.md` 拆开两条共用的「退役清单」一词。
+      MUST NOT 动 `（锚点 X）` 标记本身。验证: `pnpm check:md` 绿且 `pnpm check` 锚点绊线绿
+- [x] 6.2 落地 `消歧受众`：确认消歧针对 agent apply 期执行串台（非人读重复），结论已记
+      proposal.md `## 已定裁决`；两条闸门保持独立不合并（见 Non-goals）。验证: `pnpm check` 绿
