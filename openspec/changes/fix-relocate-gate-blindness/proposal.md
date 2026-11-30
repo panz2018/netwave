@@ -104,3 +104,5 @@ apply 期实际多次 commit，跑到收尾时 HEAD 已含已提交改动，门�
 - `spec改既有requirement`：spec delta 改既有「元规则 文档引用有效性机器闸门」，
   补基线口径句 + 两条 Scenario，不新开 requirement。
 - `change命名`：本 change 名 `fix-relocate-gate-blindness`（覆盖基线失明与不适用后门两种失明）。
+- `跳过归档体检`：本 change 跳过 health-check spec archive 态体检（归档后全项目存量扫描），
+  apply 态体检（任务 5.6）照常执行不受影响。

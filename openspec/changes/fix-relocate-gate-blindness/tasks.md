@@ -83,3 +83,5 @@
       验证: `python3 scripts/check_proposal.py` 绿
 - [ ] 5.8 `check:outdated`：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化
       所报 LAG，复跑至退出码 0。验证: `pnpm check:outdated` 绿
+- [ ] 5.9 `跳过归档体检`：本 change 归档时跳过 health-check spec archive 态体检（全项目
+      存量扫描）；apply 态体检见 5.6，不受本裁决影响。
