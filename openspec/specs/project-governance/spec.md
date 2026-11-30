@@ -813,14 +813,44 @@ change 的 Prior art，不入宪法正文。
     `Cargo.toml` 的祖先目录——包内/crate 内相对路径（如 `browser/dist/values.generated.mjs`、
     `core/scripts/dump.rs`）真实存在，不解析即误红。
 - **apply 层** `scripts/check_proposal.py`：`旧名清零`/`引用归位` 两条锚点的退役清单
-  MUST 由脚本从本次 diff 推导——git R/D 路径、这些路径的 basename（仅当该 basename
-  在全仓历史中唯一对应被改名者）、`package.json` script 键差集、`Cargo.toml`
+  MUST 由脚本从本次 diff 推导——改名/移动/删除的文件路径、这些路径的 basename（仅当该
+  basename 在全仓历史中唯一对应被改名者）、`package.json` script 键差集、`Cargo.toml`
   features/members 键差集。MUST NOT 由 agent 手写清单。打勾项由脚本自己全仓 grep
   判卷（扫描域含 `Plan/` 与代码注释，排除 `openspec/changes/archive/`、
   `target*`、`dist`、`node_modules`、`.venv`、`coverage`），命中即红并报文件+行号。
 
+  该 diff 的基线 MUST 是「本 change 首次提交的前一个 commit」，MUST NOT 是 `HEAD`——
+  基线取 `HEAD` 时改动一旦 commit，工作区变干净、diff 报空，已提交的改名/删除全部漏检
+  （门禁"看不见却显示通过"）。基线由脚本机器推导：取本 change 目录
+  （`openspec/changes/<name>/*`）首次提交的前一个 commit；改名识别 MUST 显式开启
+  （`-M`），不依赖各人 git 配置。change 目录尚无任何提交（纯起草期）或基线推导失败
+  （如 CI 浅克隆取不到历史、目录已归档移入 `archive/`）时 MUST 回退 `HEAD`，且回退
+  MUST 向 stderr 出声说明「已提交改动不在核对范围内」，MUST NOT 静默。
+
+  清单 MUST 先由脚本算出再判卷：清单非空时，收尾任务申报「不适用」MUST 即红——
+  MUST NOT 存在"写一句不适用就让门禁闭嘴"的自报出口；清单为空时该任务无需申报即放行。
+
 容差：存在性与退出码闸门，无数值阈值；扫描域排除表与 `scripts/check_md.py` 的
 跳过目录口径一致，不另立一套。
+
+#### Scenario: 已提交的改名删除仍被核对
+
+- **WHEN** 某 change 在 apply 期已 commit 了文件改名/删除，工作区干净，收尾跑
+  `scripts/check_proposal.py`
+- **THEN** 闸门仍以「本 change 首提交父」为基线推导出该改名/删除路径并核对清单——
+  改动 commit 后门禁不失效
+
+#### Scenario: 清单非空却申报不适用即红
+
+- **WHEN** 机器清单非空（本 change 确有改名/移动/删除的文件），而收尾任务行申报「不适用」
+- **THEN** `pnpm check:meta` 非零退出——不存在"写不适用即放行"的自报出口
+
+#### Scenario: 基线推不出时回退并出声
+
+- **WHEN** 脚本无法定位本 change 首提交（纯起草期无提交、CI 浅克隆取不到历史、或目录
+  已归档）
+- **THEN** 回退以 `HEAD` 为基线，且向 stderr 打印一行说明已提交改动不在核对范围内——
+  回退不静默，避免把失明重新放回而无人知
 
 #### Scenario: 现行态文档死路径即红
 

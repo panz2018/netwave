@@ -93,3 +93,4 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-114 | workflow   | 一条 guidance 多子步骤共用一锚点=门禁只认存在性=子步骤软约束必漏：一锚点只授一种可检测失败                           |
 | LL-115 | workflow   | 新增文件后没重跑全量 `pnpm check` 就提交带病推远端：已由 `.githooks/pre-commit` 强制（prepare 自动装）               |
 | LL-116 | ci         | 治理脚本覆盖率依赖 gitignored 工作树残留致本地绿干净检出红：每行测试须 tmp_path 自建输入，干净克隆跑 `pnpm check` 验 |
+| LL-117 | workflow   | 门禁 diff 基线写死 HEAD，apply 期一 commit 收尾核对静默失明：基线须是本 change 首提交父                              |
