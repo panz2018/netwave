@@ -69,3 +69,5 @@ spec 级可观测行为，故 `.openspec.yaml` 设 `skip_specs: true`。
 - `记LL-118`：在 lessons-learned workflow 分片 + INDEX 新增 LL-118 作行为类防复发条。
 - `删Plan文件`：apply 时整篇删除 `Plan/提问预设下一步越权.md`，不改写宽。
 - `change命名`：承载 change 名为 `enforce-cite-user-before-acting`。
+- `跳过归档体检`：本 change 归档时跳过 health-check spec 的 archive 态全项目存量体检
+  （人工点名，2026-11-29）；apply 态被触碰文件体检（tasks.md 4.5）不受影响照常执行。

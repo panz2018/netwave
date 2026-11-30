@@ -49,3 +49,5 @@
 ## Workflow follow-up
 
 - 三轴 review 硬伤清零后，提请人工点名 commit；归档为另一动作，亦需人工点名。
+- [ ] 5.1 `跳过归档体检`：本 change 归档时跳过 health-check spec 的 archive 态全项目
+      存量体检（人工点名 2026-11-29）；apply 态体检（4.5）照常执行不受影响。
