@@ -61,14 +61,16 @@
 - 犯过：git-bash 安装器写 unix 路径 + 同 step 使用，pwsh 后续步骤找不到
   （`f855147`）
 - 规则：`cygpath -w` 写原生路径；安装与使用分属两个 step
-- 复发检测：可门禁化——shellcheck/审查 CI 中 GITHUB_PATH 写入格式
+- 复发检测：通用 linter 不可达（shellcheck 只检 shell 正确性，检不出 Windows
+  `GITHUB_PATH` 平台路径语义）——留 review 三轴人工核对
 
 ### LL-013 GitHub API 带 token、env 用 block 风格
 
 - 犯过：匿名 60 req/h 共享 runner IP 限流（`1ed1984`）；flow mapping 遇
   `${{ }}` 解析失败
 - 规则：release 查询步骤传 `GITHUB_TOKEN`；含表达式的 `env:` 用 block
-- 复发检测：可门禁化——yamllint/CI 审查规则
+- 复发检测：通用 linter 不可达（yamllint 只校验 YAML 语法，报不出运行时缺认证）
+  ——留 review 三轴人工核对
 
 ### LL-048 跨平台步骤用 bash 子 shell 语义须钉 `shell: bash`
 
