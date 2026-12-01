@@ -381,7 +381,7 @@ CI MUST 启用覆盖率采集并使 100% 行覆盖门槛生效，且 MUST 按 cr
   （单 crate + codecov 行合并：同一行任一二进制执行过即计覆盖，绕开默认
   report 按实例计缺的重复计数，LL-057），Python 用
   `pytest-cov --cov-fail-under=100`（python 侧仅胶水时豁免项逐条标注），
-  Node/wasm 用 vitest coverage `lines: 100` 阈值写进配置。结构性不可达代码
+  所有带 coverage 的 vitest 配置 MUST thresholds 四维（lines/branches/functions/statements）全 100。结构性不可达代码
   MUST 逐条标注豁免（stable 通道 `#[cfg(not(coverage))]` / `# pragma: no cover` /
   `/* v8 ignore start/stop */`，vitest v8 provider；`#[coverage(off)]`
   nightly-only 禁用，LL-020）并附理由。impl 块宏属性行（`#[pymethods]` /
@@ -430,12 +430,18 @@ browser crate 的绑定代码（句柄表、dispatch、fetch），以 `--ignore-
 #### Scenario: 空 crate 即 100%
 
 - **WHEN** 各 crate/包只有最小 hello/往返代码且全部被测试执行
-- **THEN** 覆盖率 job 通过（lines = 100%）
+- **THEN** 覆盖率 job 通过（四维 = 100%）
 
 #### Scenario: 未测代码即红
 
 - **WHEN** 新增一行未被任何测试执行的产码
 - **THEN** 覆盖率 job 失败（exit ≠ 0），PR 不可合并
+
+#### Scenario: vitest 四维未达即红
+
+- **WHEN** 任一带 coverage 的 vitest 配置的 functions 或 statements
+  维度未达 100%
+- **THEN** 对应 `pnpm -C <pkg> test:unit` 失败（exit ≠ 0），PR 不可合并
 
 #### Scenario: 胶水行未测即红
 
