@@ -1,0 +1,152 @@
+# Spec Delta
+
+## MODIFIED Requirements
+
+### Requirement: 两态只读体检（apply 被触碰文件 / archive 全项目存量）
+
+体检是同一套只读机制的两种触发，覆盖三个互不重叠的范围——diff 行归
+review 三轴，被触碰文件的全文归 apply 态体检，改动面之外的存量归
+archive 态体检：
+
+- **archive 态**：每次 OpenSpec change 归档完成（sync 核对与目录移动完成）
+  后，MUST 执行一次全项目只读体检，扫描范围 = 本 change 改动面之外的
+  全部存量。
+- **apply 态**：每次 apply 的三轴 review 之后、`pnpm check:outdated` 之前，
+  MUST 执行一次只读体检，扫描范围 = 本次 diff 触碰过的文件全文（含不在
+  diff 内的旧行）。每次 apply MUST 执行本步；若被触碰文件全部落在豁免
+  范围（`Plan/`、`openspec/changes/archive/`、本 change 工件自身），
+  MUST 记一行"已查，无适用文件"留痕，MUST NOT 以"本次不算"跳过。
+
+两态体检 MUST 覆盖固定维度清单（见「五维度清单」与「语义考古维」两个
+scenario），每维度 MUST 给出结论（无发现写"已查，无"），维度查完即终止，
+MUST NOT 追加范围外扫描。体检扫描阶段 MUST NOT 修改任何被检文件；发现由
+主代理汇总后写入 Plan/（Plan/ 是体检的输出载体，不受扫描只读约束）；
+修复动作一律等人工点名后走正常授权流程。体检 MUST NOT 进 CI 或
+`pnpm check`。
+
+#### Scenario: 归档完成后触发体检
+
+- **WHEN** 任一 change 归档完成（sync 核对与目录移动完成）
+- **THEN** 随即执行 archive 态只读体检，每维度有明确结论，维度结论齐全
+  才算体检完成；体检是归档的收尾附加，其发现不追溯影响归档结果
+
+#### Scenario: apply 态触发被触碰文件体检
+
+- **WHEN** 任一 change 的 apply 完成三轴 review，进入收尾序列
+- **THEN** 随即对 diff 触碰过的每个文件的全文执行只读体检（豁免目录除外），
+  位置在三轴 review 之后、`pnpm check:outdated` 之前；被触碰文件全部豁免时
+  记"已查，无适用文件"，本步仍留执行痕迹
+
+#### Scenario: 五维度清单
+
+- **WHEN** 执行体检确定扫描范围
+- **THEN** 逐维覆盖且仅覆盖：①文档断言 vs 环境实测——常驻文档
+  （`AGENTS.md`、各 spec、各 README、`openspec/config.yaml`）中的事实性
+  断言逐条以只读命令核实；②死代码/孤儿文件——无引用的模块、脚本、
+  配置项、Plan/ 条目，以及符号级死代码（建了却从不被引用的公开函数/
+  属性，判据见「符号级死代码检测」Requirement）；③规则重复/冲突——
+  `AGENTS.md`、governance spec、`openspec/config.yaml` 之间同一规则多处
+  正文或互相矛盾；④可门禁化 LL 未落闸门——lessons-learned 账本中登记了
+  检测方法却未进 `pnpm check:meta` 的条目（判据同 governance spec
+  「元规则 review 三轴」的可门禁化落闸条款，本 spec 不重述）；⑤Plan/
+  过期——已完成未删、与主 spec 冲突的 Plan/ 条目。其中维度⑤与维度②的
+  符号级子项仅 archive 态适用（`Plan/` 是目录级对象、符号级死代码需全仓
+  视野，apply 态的单文件范围均不含/判不准）
+
+#### Scenario: 语义考古维（两态通用）
+
+- **WHEN** 执行任一态体检
+- **THEN** 除五维度外 MUST 另查语义考古维——被检文件全文中需理解上下文
+  才能判定的历史归因与口径变更叙述（门禁词表不覆盖的语义层考古，判据见
+  governance spec「元规则 代码只写使用信息」语义层），命中即列为发现并
+  附文件+行号+证据；`openspec/changes/archive/`、lessons-learned 账本
+  与 `Plan/` 不入本维
+
+#### Scenario: 只读边界
+
+- **WHEN** 体检过程中发现可修复的问题
+- **THEN** 不修改该文件，写入体检输出（或按去重规则并入对应 Plan/
+  条目），标注建议处置；仅人工点名后才执行修复
+
+#### Scenario: 当场实证
+
+- **WHEN** 某发现可用只读命令当场验证（如 `command -v`、grep 引用计数、
+  `node -v`）
+- **THEN** 体检时 MUST 当场执行该命令并在条目中记录"已实证"及命令输出
+  摘要；无法只读验证的标"待人工确认"
+
+#### Scenario: 本次改动违规走三轴不进体检
+
+- **WHEN** 某违规位于本次 diff 改动的行内
+- **THEN** 该违规不进体检输出，按 review 三轴"命中即打回"处理（补实现
+  或撤 Requirement）；被触碰文件中不在 diff 内的旧行违规归 apply 态体检
+
+### Requirement: 体检执行机制
+
+体检 MUST 按维度派发 fresh-context 子代理并行执行（每子代理只携带本
+维度清单与证据标准，轴间上下文互不污染）；执行环境无子代理能力时
+MUST 降级为逐维度顺序执行，每维度扫完先固化结论再扫下一维度。体检
+开始前 MUST 完成前置校验（`openspec/specs/`、
+`openspec/specs/lessons-learned/INDEX.md`、`Plan/` 存在且可读），校验
+失败即停并报错，MUST NOT 带病开扫。闸门（`pnpm check` 系列）已机械
+强制的违规 MUST NOT 重复报出。
+
+#### Scenario: 无子代理降级顺序
+
+- **WHEN** 执行环境不提供 fresh-context 子代理
+- **THEN** 按五维度顺序执行，结论逐维固化，体检照常完成，不报错终止
+
+#### Scenario: 前置校验失败即停
+
+- **WHEN** 前置校验发现必需路径缺失或不可读
+- **THEN** 体检终止并报告缺失项，不派发任何维度扫描
+
+#### Scenario: 闸门已覆盖不报
+
+- **WHEN** 某违规已被 `pnpm check` 系列门禁机械强制
+- **THEN** 体检不重复报该类问题
+
+#### Scenario: 符号级子项由主代理执行
+
+- **WHEN** archive 态体检执行维度②的符号级死代码子项
+- **THEN** 本子项 MUST 由主代理执行（候选初筛 + LSP 引用查询确认均需
+  主代理能力，fresh-context 子代理无引用查询工具），是「按维度派发
+  子代理并行」的例外；其余维度仍按本 Requirement 派子代理
+
+## ADDED Requirements
+
+### Requirement: 符号级死代码检测
+
+archive 态体检的维度② MUST 含符号级死代码子项：发现「建了却从不被引用」
+的公开函数/属性。检测 MUST 分两段——先由只读初筛脚本批量产出「疑似零引用
+候选」清单，再由主代理对每个候选跑引用查询确认后才写入体检输出；初筛脚本
+MUST NOT 下死代码定论，MUST NOT 进 `pnpm check`/CI。候选只取公开符号
+（Rust `pub`、TS `export`、Python 非下划线顶层名与 `__all__` 成员）。
+
+#### Scenario: 两段式确认
+
+- **WHEN** archive 态体检执行符号级子项
+- **THEN** 先运行初筛脚本得候选清单（符号名+文件+行号），再对每个候选由
+  主代理跑引用查询确认；仅引用查询确认为零引用的符号才列为发现，初筛
+  候选本身不作为发现写入
+
+#### Scenario: FFI 与入口符号自动豁免
+
+- **WHEN** 候选符号带跨语言导出属性（`#[pyfunction]`/`#[napi]`/
+  `#[wasm_bindgen]`）、或是 `__all__`/`__init__.py` 重导出名、`conftest.py`
+  /`__main__`/测试入口
+- **THEN** 该符号 MUST 自动豁免、不进候选（其真实消费者在引用查询不可见的
+  边界外）；其余误判由 `scripts/dead_symbols_allowlist.txt` 一行一符号+理由
+  兜底，白名单内符号不报
+
+#### Scenario: test-only 分档
+
+- **WHEN** 某公开符号仅被测试文件引用、生产代码无引用且非 FFI 导出
+- **THEN** 该符号 MUST 列为低一档「疑似死(test-only)」而非直接判死，仍交
+  主代理引用查询确认后写入体检输出
+
+#### Scenario: 仅 archive 态适用
+
+- **WHEN** 执行 apply 态体检
+- **THEN** MUST NOT 执行符号级子项（死代码判定需全仓视野，apply 态仅扫被
+  触碰文件、调用方常在未扫文件中，会大量误判）；符号级子项只在 archive 态跑
