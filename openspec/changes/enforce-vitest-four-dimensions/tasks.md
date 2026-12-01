@@ -33,3 +33,4 @@
 - [ ] 4.6 `体检`：对触碰文件全文只读体检（health-check spec apply 态），发现落 `Plan/` 等点名
 - [ ] 4.7 `迟到追加`：复查 `proposal.md` 每个已定裁决关键词的载体任务已打勾
 - [ ] 4.8 `check:outdated`：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化 LAG，复跑至退出码 0
+- [ ] 4.9 `跳过归档体检`：本 change 归档时跳过 health-check spec 的 archive 态只读体检（apply 态 4.6 照常执行，不受本条影响）

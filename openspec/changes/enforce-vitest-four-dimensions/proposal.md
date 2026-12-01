@@ -53,3 +53,4 @@ vitest 覆盖率配置的 thresholds 维度不统一：node 只有 lines+branche
 - `spec强制四维`：ci-matrix spec 改为四维全 100 强制地板
 - `统一措辞`：spec 用"所有带 coverage 的 vitest 配置 MUST thresholds 四维全 100"，不逐端列举
 - `Plan完成后删除`：任务完成后删除 Plan 阶段 F 行与第 2 节
+- `跳过归档体检`：本 change 归档时跳过 health-check spec 的 archive 态只读体检；apply 态被触碰文件体检照常执行
