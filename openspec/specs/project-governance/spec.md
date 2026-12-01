@@ -441,16 +441,18 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
 
 代码与配置面向最终用户。`.rs`/`.py`/`.ts` 的注释与 rustdoc/docstring/JSDoc，
 以及 `.yml`/`.yaml`/`.toml` 配置的注释，MUST 只描述当前契约（做什么、为什么、
-触发条件），MUST NOT 含任何开发过程信息。本规则分两层，分工明确：
+触发条件），MUST NOT 含任何开发过程信息。`scripts/*_allowlist.txt` 兜底白名单
+每行均为给人读的说明文本，MUST 同样纳入扫描。本规则分两层，分工明确：
 
 - **固定形态层（门禁强制）**：`scripts/check_comments.py`（命令 `pnpm check:meta`）
-  扫描上述六类后缀的注释，命中下列**封闭的固定形态标记集**即红——这些标记
-  机械可判、零语义歧义：
+  扫描上述六类后缀的注释与 `scripts/*_allowlist.txt`，命中下列**封闭的固定形态
+  标记集**即红——这些标记机械可判、零语义歧义：
   1. `LL-` 编号；
   2. CI run 号（`CI run` 后接六位以上数字）；
   3. 动词+日期归因（`Re-enabled` 后接日期、`重新启用` 后接日期、`已标定`）；
   4. 改动名（`openspec/changes/` 含 archive 下现存目录名，动态生成）；
-  5. 指向开发文档的指针（`spec: <capability>`、铁律编号、`openspec/`、`Plan/`）；
+  5. 指向开发文档的指针（`spec: <capability>`、铁律编号——含中文 `铁律N` 与英文
+     `ironclad rule N` / `rule N` 写法、`openspec/`、`Plan/`）；
   6. 讨论代号（`design decision` 后接数字、`design D` 后接数字）；
   7. 既有考古叙述短语（`replaces X`、`no longer`、`deviation filed`，
      大小写不敏感）——沿用现行模式，扩面不削既有执法。
@@ -463,9 +465,14 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
   归「元规则 review 三轴」Standards 轴，被触碰文件的全文归 health-check spec
   的 apply 态体检。门禁只守固定形态，语义判断不交给词表硬匹配。
 
+注释判定口径：`.py` 与 `scripts/*_allowlist.txt` 中，行内 `#` 之后的内容即视为
+注释（不限于以 `#` 开头的整行）；当某 `#` 之前未转义的单引号或双引号任一为奇数个
+时，该 `#` 判定落在字符串字面量内，整行跳过不扫。其余后缀沿用"以注释前缀开头的行
+才算注释"的现行判定。
+
 **文件级豁免**（白名单，白名单之外零豁免）：`pnpm-lock.yaml`（生成物）、
 `openspec/changes/archive/` 下的 `.openspec.yaml`（冻结历史）、既有构建目录
-（`target`/`target-wasm`/`node_modules`/`.venv`/`dist`/`coverage` 等）、
+（`target`/`target-wasm`/`node_modules`/`.venv`/`dist`/`coverage`/`tmp` 等）、
 `openspec/config.yaml`（其路径引用是流程指令的功能语义，非开发过程泄漏）。
 历史靠 git log 追溯，不靠注释或配置注释。
 
@@ -475,6 +482,28 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
   JSDoc 出现 `spec: <capability>`、`LL-` 编号、铁律编号、`openspec/` 或
   `Plan/` 指针
 - **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
+
+#### Scenario: 注释写英文铁律编号即红
+
+- **WHEN** 被扫描文件的注释出现 `ironclad rule` 后接数字，或独立单词 `rule`
+  后接数字（如 `rule 2`、`rule-15`）
+- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
+
+#### Scenario: allowlist 说明文本写铁律编号即红
+
+- **WHEN** `scripts/*_allowlist.txt` 某行 `#` 之后的说明文本出现铁律编号
+- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
+
+#### Scenario: Python 行内注释写被禁标记即红
+
+- **WHEN** `.py` 某行代码后的行内 `#` 注释出现被禁固定形态标记
+- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
+
+#### Scenario: 字符串字面量内的井号不误报
+
+- **WHEN** `.py` 某行的 `#` 之前未转义单引号或双引号任一为奇数个（即 `#` 落在
+  字符串字面量内）
+- **THEN** 该行跳过不扫，`pnpm check:meta` 不因该 `#` 之后内容报错
 
 #### Scenario: 代码注释写改动名或阶段代号即红
 
@@ -492,7 +521,7 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
 #### Scenario: 配置文件豁免白名单不误报
 
 - **WHEN** `pnpm-lock.yaml`、`openspec/config.yaml`、archive 下 `.openspec.yaml`
-  或构建目录内的配置文件含上述固定形态标记
+  或构建目录（含 `tmp`）内的配置文件含上述固定形态标记
 - **THEN** `pnpm check:meta` 通过——这些文件在文件级豁免白名单内
 
 #### Scenario: 裸日期不误伤夹具
