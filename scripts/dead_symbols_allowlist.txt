@@ -1,0 +1,8 @@
+# Exceptions for scripts/find_dead_symbols.py — one `<symbol-name> # <reason>`
+# per line. A symbol listed here is never reported as a dead-symbol candidate,
+# even when AST reference counting finds no production reference. This is the
+# manual fallback for references the AST cannot see (getattr/dispatch tables/
+# entry-point registration). It is NOT a home for "I don't want to delete this
+# yet" — those are real dead symbols and MUST be removed.
+
+# (no entries yet — add `<name> # <reason>` lines as confirmed false positives land)
