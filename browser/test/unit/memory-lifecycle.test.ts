@@ -14,8 +14,8 @@
 /** biome-ignore-all lint/correctness/noUnusedVariables: GC-root variable, write-only by design */
 import { beforeAll, describe, expect, it } from "vitest";
 // FrequencyUnit is a plain numeric-constant object in the build-time generated
-// values; importing it never instantiates wasm and never touches Worker
-// (ironclad rule 8), so it is safe at module-eval time — unlike the shell,
+// values; importing it never instantiates wasm and never touches Worker,
+// so it is safe at module-eval time — unlike the shell,
 // whose top level builds the worker (imported dynamically below, after the
 // harness installs a fake).
 import { FrequencyUnit } from "../../dist/values.generated.mjs";

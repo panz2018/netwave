@@ -1,11 +1,11 @@
 """Zero-copy roundtrip test (RED first: `Touchstone.from_data` missing → red).
 
-Data entry is the `from_data` factory (ironclad rule 15 — no bare
+Data entry is the `from_data` factory (no bare
 constructor); zero-copy evidence is the writable `s` view (`owndata is
 False`) written in place and read back through derived domains (`z`,
 `data("S","MA")`) converted back to RI and compared to the written value
-(independent channel, ironclad rule 2). Tolerances come from
-oracle/manifest.json — never hardcoded per test (ironclad rule 3).
+(independent channel). Tolerances come from
+oracle/manifest.json — never hardcoded per test.
 """
 
 import json
@@ -15,7 +15,7 @@ import netwave
 import numpy as np
 import pytest
 
-# Tolerance manifest (rule 3): python_relative=0 — the same memory read
+# Tolerance manifest: python_relative=0 — the same memory read
 # back is bit-exact (no arithmetic on the roundtrip). encoding="utf-8" is
 # mandatory: the manifest carries CJK notes and Windows' default cp1252
 # would raise UnicodeDecodeError.
@@ -27,7 +27,7 @@ PY_TOL = MANIFEST["core_tol"]["python_relative"]
 
 def test_from_data_s_view_is_zero_copy() -> None:
     f = netwave.Frequency.from_f([1.0], "GHz")
-    # 1-port S = 0.5+0.25j, z0 = 50 (independent literals, rule 2).
+    # 1-port S = 0.5+0.25j, z0 = 50 (independent literals).
     ts = netwave.Touchstone.from_data(f, [0.5, 0.25], [50.0], "S")
     view = ts.s
     assert view.shape == (1, 1, 1)

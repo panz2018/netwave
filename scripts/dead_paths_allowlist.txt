@@ -16,6 +16,6 @@ coverage/coverage-*.json # generated: coverage reports written by test runs, git
 *values.generated.mjs # generated: gen_values.mjs output under each package's dist/, gitignored and absent on a fresh checkout
 
 # planned: future files a live spec deliberately describes but has not built yet
-oracle/gen_golden.py # planned: oracle golden generator, ci-matrix spec marks it "另行立项，不在本变更"
-oracle/golden/uv.lock # planned: oracle uv lock, dependency-upgrade spec gates it on "WHEN ... 存在"
+oracle/gen_golden.py # planned: oracle golden generator, ci-matrix spec marks it as a separate future change
+oracle/golden/uv.lock # planned: oracle uv lock, dependency-upgrade spec gates it on the file existing
 oracle/uv.lock # generated: oracle uv lock produced when the oracle env is built, not yet committed

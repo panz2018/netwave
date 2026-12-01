@@ -1,12 +1,12 @@
 // netwave browser conditional shell: a PURE TRANSPORT over the resident
-// worker (governance spec ironclad rule 8). The main thread never inits
+// worker. The main thread never inits
 // wasm and holds no data copy — wasm lives only inside the single resident
 // worker (src/netwave.worker.ts) and the handle table lives in core Rust
 // inside that worker. The shells here hold nothing but a numeric handle
 // (@internal protocol detail); every method body is one postMessage of
 // `{handle, method, args}` (generic dispatch, api-contract spec): a string
 // handle names a core module namespace for factories, a numeric handle
-// addresses an instance. No shell ever computes (ironclad rule 11).
+// addresses an instance. No shell ever computes.
 // Explicit named exports (no `export *`, preserves tree-shaking); NO
 // `_`-prefixed sync compute exists here (sync compute has nowhere to run
 // without main-thread wasm; node keeps `_`).
@@ -16,8 +16,7 @@
 // one page structurally share ONE worker (never a second one).
 // `FrequencyUnit`/`WavelengthUnit` are re-exported straight from the build-time
 // generated values: they are plain JS numeric-constant objects, so importing
-// them never instantiates wasm (ironclad rule 8 holds — only worker commands
-// touch wasm).
+// them never instantiates wasm (only worker commands touch wasm).
 // `frequencyUnits()`/`liveCount()` DO run wasm, so they go through the
 // worker's `"frequency"` namespace like every other verb — the list is
 // built in Rust, the shell never derives it.
@@ -124,7 +123,7 @@ export class Frequency {
   }
 
   /** The frequency axis in hertz — a COPY built inside the worker and
-   * structured-cloned back (ironclad rule 8: the main thread never runs
+   * structured-cloned back (the main thread never runs
    * wasm; the copy crosses the realm boundary). */
   get f(): Promise<Float64Array> {
     return call<Float64Array>(this.handle, "f", []);
@@ -151,8 +150,8 @@ export class Frequency {
    * new unit. A rejected setUnit (illegal string) is swallowed here — the
    * validation contract is observable on the awaited factory path
    * (`fromF`/`fromWavelength`), which is how the browser surfaces it (the
-   * worker boundary makes a property setter inherently un-awaitable,
-   * ironclad rule 8). Pure transport (ironclad rule 11). */
+   * worker boundary makes a property setter inherently un-awaitable).
+   * Pure transport. */
   set unit(value: FrequencyUnitType | string) {
     call<void>(this.handle, "setUnit", [value]).catch(() => {});
   }
@@ -192,7 +191,7 @@ export class Frequency {
 /**
  * List every frequency unit in canonical spelling, definition order. Runs
  * wasm, so it goes through the resident worker's `"frequency"` namespace
- * (ironclad rule 8: the main thread never executes wasm; ironclad rule 11:
+ * (the main thread never executes wasm;
  * the list is built in Rust, the shell never derives it).
  */
 export const frequencyUnits = (): Promise<string[]> =>
@@ -216,7 +215,7 @@ export interface TouchstoneData {
  * (`fromText`/`fromBytes`/`fromFile`/`fromUrl`) host a fully validated
  * object in the worker's core table and return a shell over its numeric
  * handle. Data
- * lives in the worker (ironclad rule 8); the shell holds only the handle.
+ * lives in the worker; the shell holds only the handle.
  * `writeFile`/`fromFile` are shell-only async platform glue (the browser
  * has no filesystem): `fromFile` transfers the bytes in, `writeFile`
  * receives `{text, filename}` back and triggers a download.
@@ -239,7 +238,7 @@ export class Touchstone {
    * `latin-1`/`iso88591`); omit it to guess: strict UTF-8 (BOM stripped)
    * first, falling back to ISO-8859-1. An explicit `encoding` is an
    * instruction — decode failures error, never silently switch encoding.
-   * The bytes are MOVED via transfer (single ownership, ironclad rule 8):
+   * The bytes are MOVED via transfer (single ownership):
    * afterwards the caller's buffer is detached. */
   static fromBytes(
     bytes: Uint8Array,
@@ -256,7 +255,7 @@ export class Touchstone {
   }
 
   /** Read a `File` and parse it in the worker. The bytes are MOVED via
-   * transfer (single ownership, ironclad rule 8): afterwards the caller's
+   * transfer (single ownership): afterwards the caller's
    * buffer is detached. The filename rides along for the name pipeline. */
   static async fromFile(file: File): Promise<Touchstone> {
     const buf = (await file.arrayBuffer()) as ArrayBuffer;
@@ -270,20 +269,20 @@ export class Touchstone {
   }
 
   /** Fetch over HTTP inside the worker and parse (Promise; the main thread
-   * never runs wasm — ironclad rule 8). CORS/network errors reject
+   * never runs wasm). CORS/network errors reject
    * verbatim. */
   static fromUrl(url: string): Promise<Touchstone> {
     return call<Handle>("touchstone", "fromUrl", [url]).then((handle) => new Touchstone(handle));
   }
 
-  /** Pure-data factory (ironclad rule 15 — construction only through
+  /** Pure-data factory (construction only through
    * `fromX` factories): hosts `(frequency, data, z0, parameter)` in the
    * worker's core table and returns a shell over its new handle. `data` is
    * a flat interleaved re/im `Float64Array` in domain `parameter`; `z0` a
    * scalar-or-per-port real; `parameter` (S/Z/Y/G/H) required — no silent
    * S default. The shell reads `frequency.handle` internally (the user
    * passes the object, never the handle). `data` is MOVED via transfer
-   * (single ownership, ironclad rule 8): afterwards the caller's buffer is
+   * (single ownership): afterwards the caller's buffer is
    * detached. */
   static fromData(
     frequency: Frequency,

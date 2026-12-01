@@ -21,7 +21,7 @@ Macro-attribute exemption (pattern-driven, no line-number whitelist): an
 llvm-cov region whose count never merges back from the macro-generated
 wrappers (rustc#79651), so the line shows 0 even when every method runs.
 llvm-cov honors no line-level exclusion marker (LCOV_EXCL_* is lcov-perl
-only; `#[coverage(off)]` is nightly-only, LL-020), so the grading layer
+only; `#[coverage(off)]` is nightly-only), so the grading layer
 exempts such lines by triple condition: missed in the report + the source
 line is the macro attribute + the next code line (skipping attrs/comments)
 starts `impl` or a function signature. A missed line whose source cannot be

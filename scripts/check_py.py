@@ -61,7 +61,7 @@ import tomllib
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts" / "versions"))
-from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
+from lib.repository import SKIP_DIRS  # noqa: E402 — single source
 
 # statements that legitimately terminate an else fallback: raise = error,
 # break/continue = loop-termination exemption. `return` is NOT a fallback —

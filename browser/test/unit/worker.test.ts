@@ -1,5 +1,5 @@
-/** Resident-worker contract tests (ironclad rule 8 + zero-copy-roundtrip
- * rewrite). Runs unmodified under Node (fake scopes, real structuredClone
+/** Resident-worker contract tests (zero-copy-roundtrip rewrite).
+ * Runs unmodified under Node (fake scopes, real structuredClone
  * transfer) and in a real browser (native Worker) via the shared harness.
  *
  * Spec scenarios covered: fromData detaches the caller buffer (single
@@ -21,8 +21,8 @@ beforeAll(async () => {
 
 const shell = () => import("../../src/index.browser.ts");
 
-/** Build a 1-port Touchstone through the worker (independent literals,
- * rule 2): S = 0.5+0.25j, z0 = 50. */
+/** Build a 1-port Touchstone through the worker (independent literals):
+ * S = 0.5+0.25j, z0 = 50. */
 const makeTs = async () => {
   const m = await shell();
   const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);

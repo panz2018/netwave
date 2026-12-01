@@ -36,7 +36,7 @@ import tree_sitter_typescript as tsts
 from tree_sitter import Language, Parser
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
-from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
+from lib.repository import SKIP_DIRS  # noqa: E402 — single source
 
 ROOT = Path(__file__).resolve().parent.parent
 ALLOWLIST = Path(__file__).resolve().parent / "dead_symbols_allowlist.txt"

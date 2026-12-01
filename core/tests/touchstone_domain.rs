@@ -4,7 +4,7 @@
 
 use netwave::touchstone::{Touchstone, TouchstoneFormat, TouchstoneParameter};
 
-/// Test-local tolerance (ironclad rule 3: core tests are self-describing
+/// Test-local tolerance (core tests are self-describing
 /// constants).
 const TOL: f64 = 1e-12;
 

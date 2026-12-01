@@ -1,6 +1,6 @@
 //! netwave core.
 //!
-//! # Interleaved complex layout (governance spec rule 1)
+//! # Interleaved complex layout
 //!
 //! Network data in memory is a sequence of `(nfreq, nports, nports)`
 //! complex matrices. Each complex number is stored as complex128,

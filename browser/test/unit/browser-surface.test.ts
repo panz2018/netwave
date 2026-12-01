@@ -1,4 +1,4 @@
-/** Browser entry surface tests (ironclad rule 8): the browser entry MUST
+/** Browser entry surface tests: the browser entry MUST
  * NOT export any `_`-prefixed sync compute function — the main thread has
  * no wasm, so sync compute has nowhere to run. Node keeps `_` (in-process
  * napi core); that asymmetry is pinned here and in test/native. */

@@ -20,13 +20,13 @@ describe("real browser: main thread has no wasm (LL-030)", () => {
   it("compute happens in the resident worker, handle rides the reply", async () => {
     const m = await import("../../src/index.browser.ts");
     const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);
-    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals, rule 2).
+    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals).
     const data = new Float64Array([0.5, 0.25]);
     const ts = await m.Touchstone.fromData(f, data, [50.0], "S");
     // The shell holds only a numeric handle; the data never crosses into
     // the main thread (every read round-trips through the worker).
     expect(ts.handle).toBeTypeOf("number");
-    // The data buffer is MOVED via transfer (single ownership, rule 8):
+    // The data buffer is MOVED via transfer (single ownership):
     // afterwards the caller's buffer is detached.
     expect(data.buffer.byteLength).toBe(0);
     const s = await ts.s;
@@ -46,11 +46,11 @@ describe("real browser: main thread has no wasm (LL-030)", () => {
   it("Touchstone.fromData moves data in and hosts it in the worker", async () => {
     const m = await import("../../src/index.browser.ts");
     const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);
-    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals, rule 2).
+    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals).
     const data = new Float64Array([0.5, 0.25]);
     const ts = await m.Touchstone.fromData(f, data, new Float64Array([50.0]), "S");
     expect(ts).toBeInstanceOf(m.Touchstone);
-    // The data buffer is MOVED via transfer (single ownership, rule 8):
+    // The data buffer is MOVED via transfer (single ownership):
     // afterwards the caller's buffer is detached.
     expect(data.buffer.byteLength).toBe(0);
     // The hosted data reads back correct (cloned from the worker).

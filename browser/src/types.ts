@@ -3,10 +3,10 @@
 // returns a Promise. Platform-only surfaces live in their entry shells:
 // the node entry exports the `_`-prefixed sync passthroughs (@internal,
 // index.node.ts); the browser entry exports none (main thread has no
-// wasm, ironclad rule 8).
+// wasm).
 
 /** @internal Protocol detail: opaque handle to a resource inside the
- * resident worker's core table (ironclad rule 8). Handles are allocated by
+ * resident worker's core table. Handles are allocated by
  * core's single counter and are invalidated by `drop`. Shells hold one;
  * users never pass a handle across the public API. */
 export type Handle = number;

@@ -1,9 +1,8 @@
 /** Browser Touchstone surface.
  *
  * Runs under Node (fake worker harness) AND a real browser unchanged.
- * Expected values are independent literals / closed-form (ironclad rule 2);
- * MA→rect is transcendental so those legs compare within core_tol
- * (ironclad rule 3). */
+ * Expected values are independent literals / closed-form;
+ * MA→rect is transcendental so those legs compare within core_tol. */
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { installResidentWorkerHarness } from "./harness.ts";
 
@@ -60,7 +59,7 @@ describe("browser touchstone factories", () => {
       arrayBuffer: () => Promise.resolve(buf),
     } as unknown as File);
     // Transfer: the caller's ArrayBuffer is detached (byteLength 0) — the
-    // bytes moved into the worker (single ownership, ironclad rule 8).
+    // bytes moved into the worker (single ownership).
     expect(buf.byteLength).toBe(0);
     expect(await ts.name()).toBe("dut");
     expect(await ts.nports()).toBe(2);
@@ -253,7 +252,7 @@ describe("browser touchstone write", () => {
 
 // Byte boundary (fromBytes / toBytes) through the resident worker. ASCII
 // body; the µ comment marker is injected at the byte level so tests control
-// the exact encoding bytes (ironclad rule 2).
+// the exact encoding bytes.
 const BODY_1P = new TextEncoder().encode("# GHZ S RI R 50\n1.0 1.0 0.1\n2.0 0.9 -0.2\n");
 const LATIN1 = Uint8Array.from([0x21, 0x20, 0xb5, 0x0a, ...BODY_1P]); // µ = single byte B5
 
@@ -278,7 +277,7 @@ describe("browser touchstone bytes", () => {
     const m = await import("../../src/index.browser.ts");
     const buf = Uint8Array.from(LATIN1).buffer as ArrayBuffer;
     const ts = await m.Touchstone.fromBytes(new Uint8Array(buf), 1);
-    expect(buf.byteLength).toBe(0); // moved into the worker (ironclad rule 8)
+    expect(buf.byteLength).toBe(0); // moved into the worker
     expect(await ts.comments()).toBe("\u00b5");
     await ts.drop();
   });

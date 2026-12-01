@@ -47,7 +47,7 @@ from pathlib import Path
 import tomllib
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
-from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
+from lib.repository import SKIP_DIRS  # noqa: E402 — single source
 
 ROOT = Path(__file__).resolve().parent.parent
 CHANGES_DIR = ROOT / "openspec" / "changes"

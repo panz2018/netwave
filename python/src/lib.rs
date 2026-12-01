@@ -72,8 +72,8 @@ fn arg_bytes(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
 
 /// Read a frequency/wavelength argument that may be an array OR a scalar
 /// (a scalar is a single point). Tries the 1-D array first, falls back to
-/// a scalar f64. The union lives here in the binding (ironclad rule 11:
-/// the shell never computes, the data movement is in the rust binding layer).
+/// a scalar f64. The union lives here in the binding (the shell never
+/// computes, the data movement is in the rust binding layer).
 fn arg_f64_vec(obj: &Bound<'_, PyAny>) -> PyResult<Vec<f64>> {
     if let Ok(arr) = obj.extract::<PyReadonlyArray1<f64>>() {
         return Ok(arr.as_slice()?.to_vec());
@@ -194,8 +194,7 @@ impl Frequency {
         ))
     }
 
-    /// The display unit (getter returns the enum, not a string — ironclad
-    /// rule 10 deviation, filed in design.md).
+    /// The display unit (getter returns the enum, not a string).
     #[getter]
     fn unit(&self) -> PyResult<FrequencyUnit> {
         let unit = self
@@ -246,8 +245,7 @@ impl Frequency {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// `len(f)` — the protocol hook delegating one line to `npoints`
-    /// (ironclad rule 9).
+    /// `len(f)` — the protocol hook delegating one line to `npoints`.
     fn __len__(&self) -> PyResult<usize> {
         self.npoints()
     }
@@ -273,7 +271,7 @@ impl Frequency {
 /// frequency axis, interleaved S master data, per-port z0, and metadata.
 /// Construction IS parsing — the factories (`from_text`/`from_file`/
 /// `from_url`/`from_data`) return a fully validated object or raise
-/// `ValueError` quoting the offending input (ironclad rule 15: no bare
+/// `ValueError` quoting the offending input (no bare
 /// constructor on any end).
 #[cfg_attr(feature = "stub-gen", gen_stub_pyclass(module = "netwave._netwave"))]
 #[pyclass]
@@ -295,7 +293,7 @@ impl Touchstone {
 #[cfg_attr(feature = "stub-gen", gen_stub_pymethods)]
 #[pymethods]
 impl Touchstone {
-    /// Pure-data factory (ironclad rule 15 — construction only through
+    /// Pure-data factory (construction only through
     /// `fromX` factories, never a bare constructor): `frequency` is a
     /// `Frequency` object (the axis authority); `data` is a flat interleaved
     /// re/im sequence in domain `parameter`; `z0` a scalar or per-port real;
@@ -580,8 +578,8 @@ impl Touchstone {
         CoreTouchstone::nports_from_filename(filename).map_err(ts_err)
     }
 
-    /// Deterministic manual reclamation (the unified cross-end verb,
-    /// ironclad rule 12). Idempotent; post-drop access raises `ValueError`.
+    /// Deterministic manual reclamation (the unified cross-end verb).
+    /// Idempotent; post-drop access raises `ValueError`.
     /// RAII (reference counting) is the fallback.
     fn drop(&mut self) {
         self.1 = true;

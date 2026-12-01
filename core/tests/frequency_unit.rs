@@ -2,7 +2,7 @@
 //! source of unit spellings.
 //!
 //! Expected values are independent literals, never derived
-//! from the code under test (ironclad rule 2: no tautology).
+//! from the code under test (no tautology).
 
 use netwave::frequency::{FrequencyUnit, IntoEnumIterator, frequency_units};
 
@@ -67,7 +67,7 @@ fn multipliers_are_exact_powers_of_ten() {
 fn from_ordinal_round_trips_definition_order() {
     // The JS boundary carries units as ordinals; glue converts back here, so
     // every variant must map from its position (independent literals, never
-    // derived from `iter` — ironclad rule 2).
+    // derived from `iter`).
     assert_eq!(FrequencyUnit::from_ordinal(0), Some(FrequencyUnit::Hz));
     assert_eq!(FrequencyUnit::from_ordinal(1), Some(FrequencyUnit::kHz));
     assert_eq!(FrequencyUnit::from_ordinal(2), Some(FrequencyUnit::MHz));

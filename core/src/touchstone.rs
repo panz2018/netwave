@@ -9,7 +9,7 @@
 //! # Storage model
 //!
 //! A `Touchstone` owns a [`crate::frequency::Frequency`] axis, one interleaved
-//! f64 S matrix (governance rule 1), a per-port real reference impedance
+//! f64 S matrix, a per-port real reference impedance
 //! `z0`, and metadata (`name`/`comments`/`version`/`parameter`). Parsing,
 //! domain conversion, and text rendering are all private helpers; the public
 //! data surface is the domain shortcut properties plus the unified accessor
@@ -261,7 +261,7 @@ pub enum TouchstoneError {
 pub struct Touchstone {
     /// Frequency axis, canonical Hz, ascending (the single authority).
     frequency: crate::frequency::Frequency,
-    /// Interleaved re/im flat S data (governance rule 1). `Arc` so the
+    /// Interleaved re/im flat S data. `Arc` so the
     /// node binding can hand out a zero-copy external `ArrayBuffer` view
     /// whose finalizer drops one clone (the buffer outlives the JS view
     /// and every other holder). `s_mut` writes in place while this is the
@@ -896,8 +896,8 @@ impl Touchstone {
     /// derives from the z0 VALUES here (all-equal → `"1.0"`, differing →
     /// `"1.1"`) — unlike parsing, which records the version from the file.
     ///
-    /// This is the single data entry on every platform (ironclad rule 15:
-    /// `fromX` factories, no bare constructor): the bindings expose it as
+    /// This is the single data entry on every platform (`fromX` factories,
+    /// no bare constructor): the bindings expose it as
     /// `from_data`/`fromData` alongside `fromText`/`fromFile`/`fromUrl`.
     ///
     /// Validation: `data.len() == npoints × nports² × 2`; `z0` length 1 or

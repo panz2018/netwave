@@ -29,7 +29,7 @@ pub fn live_count() -> u32 {
 }
 
 /// Resolve a `FrequencyUnit` from a numeric enum member OR a string (the
-/// union lives here in the binding, ironclad rule 11). The numeric arm is
+/// union lives here in the binding). The numeric arm is
 /// the JS enum value (ordinal); the string arm goes through core `FromStr`
 /// (case-insensitive, error quotes the input).
 fn resolve_freq_unit(u: Either<u8, String>) -> Result<FrequencyUnit> {
@@ -149,7 +149,7 @@ impl Frequency {
     /// Number of frequency points. Throws after `drop` (the post-drop
     /// contract is core's, passed through unchanged). `u32` not `usize`:
     /// napi maps `usize` to JS bigint, breaking cross-end type parity
-    /// (wasm/Python expose a plain number; ironclad rule 9).
+    /// (wasm/Python expose a plain number).
     #[napi]
     pub fn npoints(&self) -> Result<u32> {
         self.0
@@ -159,7 +159,7 @@ impl Frequency {
     }
 
     /// Deterministic early release (no GC needed). The unified cross-end
-    /// verb (ironclad rule 12): identical name and semantics on every
+    /// verb: identical name and semantics on every
     /// platform, no `free` alias.
     // clippy's trait-suggestion cannot be honored without renaming the
     // unified verb; the wrapper has no `impl Drop`, so nothing is shadowed.
@@ -213,7 +213,7 @@ impl Touchstone {
 
 #[napi]
 impl Touchstone {
-    /// Pure-data factory (ironclad rule 15 — construction only through
+    /// Pure-data factory (construction only through
     /// `fromX` factories, never a bare constructor): `frequency` is a
     /// `Frequency` instance; `data` flat interleaved re/im in domain
     /// `parameter`; `z0` scalar-or-per-port real; `parameter` (S/Z/Y/G/H)
@@ -308,7 +308,7 @@ impl Touchstone {
         // SAFETY: `ptr` stays valid for `len` f64 as long as the `Arc`
         // clone lives; the closure below owns that clone and drops it when
         // GC finalizes the buffer, so the region outlives the view. The
-        // core buffer never reallocates (fixed shape — governance rule 1).
+        // core buffer never reallocates (fixed shape).
         let buf = unsafe {
             Float64Array::with_external_data(ptr, len, move |_ptr, _len| {
                 drop(arc);
@@ -477,8 +477,8 @@ impl Touchstone {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Deterministic manual reclamation (the unified cross-end verb,
-    /// ironclad rule 12). Idempotent; post-drop access throws. The napi
+    /// Deterministic manual reclamation (the unified cross-end verb).
+    /// Idempotent; post-drop access throws. The napi
     /// cleanup finalizer runs the Rust `Drop` on GC as the fallback.
     // clippy's trait-suggestion cannot be honored without renaming the
     // unified verb; the wrapper has no `impl Drop`, so nothing is shadowed.

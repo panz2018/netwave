@@ -158,7 +158,7 @@ impl WavelengthUnit {
     /// The multiplier of an SI prefix is exactly 10^−n by definition (centi
     /// 10^-2 … nano 10^-9); the decimal literals here are the nearest f64
     /// and every comparison in the suite uses the same literal, so the
-    /// contract is bit-exact (ironclad rule 3). Internal helper: NOT
+    /// contract is bit-exact. Internal helper: NOT
     /// exposed to py/ts — bindings read variant names from this enum only.
     ///
     /// The `match` is exhaustive on purpose: adding a variant without a
@@ -202,7 +202,7 @@ pub fn frequency_units() -> Vec<String> {
 // that allocation.
 // u32 (not usize): the JS bindings map usize to bigint but wasm maps it to
 // number; u32 is exact in f64 so every binding exposes a plain number
-// (cross-end type parity, ironclad rule 9).
+// (cross-end type parity).
 static LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// How many [`Frequency`] instances are currently alive. Test-only witness:
@@ -235,11 +235,11 @@ pub fn live_count() -> u32 {
 // in the glue crates, where each binding's macro decorates the impl its own
 // way — the macros cannot share one attribute-annotated impl.
 pub struct Frequency {
-    /// Frequency points in hertz (canonical storage unit, governance rule 1).
+    /// Frequency points in hertz (canonical storage unit).
     f_hz: Vec<f64>,
     /// Display unit carried alongside the data. Read by the functional
     /// accessors (`f_scaled`/`set_unit`/`Display`); the master Hz axis is
-    /// never touched by it (governance rule 1).
+    /// never touched by it.
     unit: FrequencyUnit,
     /// Set once [`Frequency::drop`] has run, so the later RAII `Drop`
     /// does not double-decrement [`LIVE`].
@@ -250,8 +250,8 @@ impl Frequency {
     /// Build a sweep from frequency points expressed in `unit`.
     ///
     /// The input values are in `unit`; they are multiplied by
-    /// [`FrequencyUnit::multiplier`] and stored as f64 hertz (governance
-    /// rule 1: the master axis is always Hz). `unit` is kept as display
+    /// [`FrequencyUnit::multiplier`] and stored as f64 hertz (the master axis
+    /// is always Hz). `unit` is kept as display
     /// metadata (read by [`Frequency::f_scaled`]). Takes ownership of the
     /// vector; bumps [`LIVE`] (witness only).
     ///
@@ -278,7 +278,7 @@ impl Frequency {
     /// [`WavelengthUnit::multiplier`]. `n` (phase index, n = c/v_p =
     /// √ε_eff) is required by the API contract — defaulting to n=1 on a
     /// medium is physically wrong, and a silent wrong beats a loud error.
-    /// The result is stored as f64 hertz (governance rule 1).
+    /// The result is stored as f64 hertz.
     pub fn from_wavelength(wl_in_unit: Vec<f64>, wl_unit: WavelengthUnit, n: f64) -> Self {
         let m = wl_unit.multiplier();
         let f_hz = wl_in_unit
@@ -341,9 +341,9 @@ impl Frequency {
         Ok(self.f_hz.iter().map(|v| tau * v).collect())
     }
 
-    /// The display unit (getter returns the enum, not a string — ironclad
-    /// rule 10 deviation, filed in design.md: the gain is IDE vocabulary
-    /// checking + zero hand-copied name lists). Errors after `drop()`.
+    /// The display unit (getter returns the enum, not a string: the gain is
+    /// IDE vocabulary checking + zero hand-copied name lists). Errors after
+    /// `drop()`.
     pub fn unit(&self) -> Result<FrequencyUnit, crate::Dropped> {
         if self.dropped {
             return Err(crate::Dropped);
@@ -352,7 +352,7 @@ impl Frequency {
     }
 
     /// Set the display unit. Only the metadata changes — the f64 Hz master
-    /// axis is untouched (governance rule 1).
+    /// axis is untouched.
     pub fn set_unit(&mut self, unit: FrequencyUnit) {
         self.unit = unit;
     }
@@ -401,7 +401,7 @@ impl Frequency {
     /// never double-decrements. Inherent methods resolve before trait
     /// methods, so `self.drop()` inside `Drop::drop` lands here (no
     /// recursion).
-    // The cross-end naming contract (ironclad rule 12) mandates this exact
+    // The cross-end naming contract mandates this exact
     // name on every platform; clippy's trait-suggestion cannot be honored
     // without renaming the unified verb.
     #[allow(clippy::should_implement_trait)]
@@ -436,7 +436,7 @@ fn fmt_axis_value(v: f64) -> String {
 /// The cross-end uniform display string: `Frequency(start-stop unit,
 /// N pts)` (start/stop in the current display unit), or
 /// `Frequency([no freqs])` for an empty axis. Single source (design.md
-/// D6): every binding's protocol hook delegates here (ironclad rule 9).
+/// D6): every binding's protocol hook delegates here.
 impl std::fmt::Display for Frequency {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.f_hz.is_empty() {

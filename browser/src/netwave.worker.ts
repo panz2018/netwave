@@ -1,5 +1,5 @@
 // netwave/worker — the resident worker: the single wasm instance and the
-// single data authority (governance spec ironclad rule 8). wasm is inited
+// single data authority. wasm is inited
 // HERE, never on the main thread. The handle table lives in core Rust
 // (cfg=browser, type-erased): worker JS keeps ZERO state and every message
 // is a mechanical forward of `{handle, method, args}` to the single core
@@ -132,7 +132,7 @@ workerScope.onmessage = async ({ data }: MessageEvent<WorkerRequest | ControlReq
   try {
     // `await` is structural: core `call` returns a plain value for every
     // sync verb, and a JS Promise for async ones (`fromUrl` — fetch runs
-    // inside the worker, ironclad rule 8). Awaiting a non-Promise is a
+    // inside the worker). Awaiting a non-Promise is a
     // no-op, so the template stays verb-count-independent.
     const result = await call(request.handle, request.method, request.args);
     workerScope.postMessage({ id: request.id, result });

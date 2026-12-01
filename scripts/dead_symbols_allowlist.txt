@@ -5,4 +5,4 @@
 # entry-point registration). It is NOT a home for "I don't want to delete this
 # yet" — those are real dead symbols and MUST be removed.
 
-liveCount # rule15 free verb, cross-end Drop witness tested on all three ends
+liveCount # free verb, cross-end Drop witness tested on all three ends

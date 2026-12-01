@@ -2,7 +2,7 @@
  *
  * Runs unmodified under Node (fake worker) AND a real browser via the shared
  * harness. `frequencyUnits()` is async (resident-worker command, ironclad
- * rule 8: the main thread never runs wasm); `FrequencyUnit` is a numeric
+ * the main thread never runs wasm); `FrequencyUnit` is a numeric
  * constant re-exported from the glue (importing a constant does not init
  * wasm). Expected names are independent literals — the core enum is the
  * single source of spellings, so a rename trips this test by design. */

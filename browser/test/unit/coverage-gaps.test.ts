@@ -4,8 +4,8 @@ These cases exist to exercise core paths the surface tests above never reach:
 the H/G/Y domain conversions (only S and Z files were parsed before), the DB
 output format, fromData's validation branches, write_path's directory/grammar
 shapes, every wavelength unit, and the post-drop access contract on each getter.
-Expected values are independent closed-form (ironclad rule 2); transcendental
-legs compare within tolerance (ironclad rule 3). */
+Expected values are independent closed-form; transcendental
+legs compare within tolerance. */
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Harness, installResidentWorkerHarness } from "./harness.ts";
 

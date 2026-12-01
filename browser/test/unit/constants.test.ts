@@ -1,6 +1,6 @@
 /** Browser constant test: SPEED_OF_LIGHT is a build-time generated plain JS
  * literal (wasm-bindgen cannot export constants — its parser rejects
- * ItemConst; ironclad rule 8 keeps the main thread off wasm), so reading it
+ * ItemConst; the main thread stays off wasm), so reading it
  * costs no worker roundtrip and never inits wasm. Expected value is an
  * independent literal (SI exact, bit-exact). Runs unmodified under
  * Node (fake worker) and in a real browser via the shared harness. */
@@ -32,7 +32,7 @@ describe("browser SPEED_OF_LIGHT", () => {
     const before = harness.shellPosts();
     void m.SPEED_OF_LIGHT;
     // A pure JS literal: reading it posts nothing to the worker (so it
-    // never touches wasm — ironclad rule 8).
+    // never touches wasm).
     expect(harness.shellPosts()).toBe(before);
   });
 });

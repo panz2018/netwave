@@ -14,7 +14,7 @@ describe("browser entry", () => {
   it("fromData -> s -> z -> drop via the resident worker", async () => {
     const m = await import("../../src/index.browser.ts");
     const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);
-    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals, rule 2).
+    // 1-port S = 0.5+0.25j, z0 = 50 (independent literals).
     const data = new Float64Array([0.5, 0.25]);
     const ts = await m.Touchstone.fromData(f, data, [50.0], "S");
     expect(data.buffer.byteLength).toBe(0); // transfer: buffer detached

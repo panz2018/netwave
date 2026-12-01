@@ -1,8 +1,8 @@
 /** Touchstone node surface.
  *
- * Expected values are independent literals / closed-form (ironclad rule 2).
+ * Expected values are independent literals / closed-form.
  * Same-machine RI round-trips are bit-exact; MA/DB compare within the
- * manifest core_tol (ironclad rule 3). */
+ * manifest core_tol. */
 
 import { existsSync, mkdtempSync } from "node:fs";
 import { createServer } from "node:http";
@@ -139,7 +139,7 @@ describe("touchstone node data plane", () => {
     const z = ts.data("Z", "RI");
     expect(z.shape).toEqual([1, 2, 2, 2]);
     // z11 = 10 + 0j at flat index 0; z12 = 0 + 20j at index 2. MA→rect
-    // is transcendental, so compare within the manifest core_tol (rule 3).
+    // is transcendental, so compare within the manifest core_tol.
     const expected = [10, 0, 0, 20, 0, -30, -40, 0];
     expected.forEach((v, i) => {
       expect(z.values[i]).toBeCloseTo(v, 9);

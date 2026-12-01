@@ -1,8 +1,8 @@
 """Frequency functional surface (spec: frequency-class).
 
-Expected values are independent literals / closed-form (ironclad rule 2).
+Expected values are independent literals / closed-form.
 Same-machine round-trips are bit-exact; the manifest core_tol governs the
-cross-platform (wasm) leg only (ironclad rule 3).
+cross-platform (wasm) leg only.
 """
 
 import netwave

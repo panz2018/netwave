@@ -43,7 +43,7 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
-from lib.repository import SKIP_DIRS  # noqa: E402 — single source, LL-076
+from lib.repository import SKIP_DIRS  # noqa: E402 — single source
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = "openspec/specs/lessons-learned/"
@@ -218,7 +218,7 @@ def check(root: Path, ever=None):
                     continue
                 if kind == "plan":
                     if ever is None:
-                        continue  # git unavailable: skip Plan/ criterion, noted in main()
+                        continue  # git unavailable: skip the planned-path check
                     if token in ever or any(p.startswith(token + "/") for p in ever):
                         errors.append(f"{rel}:{i}: retired path '{token}' quoted as fact")
                     continue

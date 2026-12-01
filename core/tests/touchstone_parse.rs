@@ -381,7 +381,7 @@ fn option_line_invalid_second_line_still_ignored() {
 fn crlf_line_endings_and_missing_trailing_newline_parse_bit_exact() {
     // CRLF line endings and a file whose last line has no newline must parse
     // to bit-identical results as the LF-with-trailing-newline version
-    // (exact comparison is bit-level, no tolerance — governance rule 3).
+    // (exact comparison is bit-level, no tolerance).
     let lf = "# GHZ S RI R 50\n1.0 0.1 -0.2 0.3 -0.4 0.5 -0.6 0.7 -0.8\n";
     let crlf = "# GHZ S RI R 50\r\n1.0 0.1 -0.2 0.3 -0.4 0.5 -0.6 0.7 -0.8";
     let base = Touchstone::from_text(lf, Some(2), None).unwrap();

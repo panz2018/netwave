@@ -78,7 +78,7 @@ TOUCHSTONE_VERBS = {
     "nportsFromFilename",
     "drop",
 }
-# Language-native protocol hooks (ironclad rule 9): named per platform
+# Language-native protocol hooks: named per platform
 # (py __str__/__repr__/__len__, JS toString), so they are exempt from the
 # cross-end verb-set equality — the unified display string they produce is
 # pinned by the per-end display-string tests instead.
@@ -135,7 +135,7 @@ def class_block(code: str, name: str) -> str:
 def ts_class_verbs(src: str, name: str) -> set:
     """Method names of a TS class: `name(`, `static name(`, and accessor
     `get/set name(` (normalized to the property name), minus the constructor
-    and the language-native protocol hooks (ironclad rule 9)."""
+    and the language-native protocol hooks."""
     code = strip_comments(src)
     block = class_block(code, name)
     verbs = set(re.findall(r"\bstatic\s+([A-Za-z_]\w*)\s*\(", block))
@@ -158,7 +158,7 @@ def py_class_verbs(src: str, name: str) -> set:
     for line in lines[start + 1 :]:
         member = re.match(r"^ {4}def\s+([A-Za-z_]\w*)\s*\(", line)
         # skip the constructor and the dunder protocol hooks (__str__/
-        # __repr__/__len__, ironclad rule 9: exempt from verb equality).
+        # __repr__/__len__: exempt from verb equality).
         if member and not member.group(1).startswith("__"):
             verbs.add(camel(member.group(1)))
         elif line.strip() == "" or line.startswith("    ") or line.startswith("@"):
@@ -290,8 +290,8 @@ def main() -> int:
             print(f"VERBS: {VALUES_GENERATED.name} missing enum {enum}")
             bad += 1
 
-    # Ironclad rule 15 (construction entry): public construction is `fromX`
-    # factories only. The gate scans the SOURCE (not the generated d.ts):
+    # Construction entry: public construction is `fromX` factories only.
+    # The gate scans the SOURCE (not the generated d.ts):
     # core has no `pub fn new`, the native bindings have no `#[new]` /
     # `#[napi(constructor)]`, and every `constructor(` in the TS shells is
     # `private` (the @internal handle-wrap is not a public entry).
@@ -310,13 +310,13 @@ def main() -> int:
             code = strip_comments(path.read_text(encoding="utf-8"))
             hit = regex.search(code)
             if hit:
-                print(f"VERBS: rule 15 — {label} has {hit.group(0)!r} ({path})")
+                print(f"VERBS: construction — {label} has {hit.group(0)!r} ({path})")
                 bad += 1
     for path in sorted((ROOT / "node" / "src").rglob("*.ts")):
         code = strip_comments(path.read_text(encoding="utf-8"))
         for match in re.finditer(r"^\s*(private\s+)?constructor\(", code, flags=re.MULTILINE):
             if not match.group(1):
-                print(f"VERBS: rule 15 — {path} has a non-private constructor")
+                print(f"VERBS: construction — {path} has a non-private constructor")
                 bad += 1
 
     if bad:
@@ -325,7 +325,7 @@ def main() -> int:
     print(
         f"verbs OK: Frequency={sorted(FREQUENCY_VERBS)} "
         f"Touchstone={sorted(TOUCHSTONE_VERBS)} "
-        f"free={sorted(FREE_VERBS)} rule15=fromX-only, no free/release"
+        f"free={sorted(FREE_VERBS)} construction=fromX-only, no free/release"
     )
     return 0
 

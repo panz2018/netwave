@@ -3,8 +3,7 @@
 //! Expected value is an independent literal (the SI defined exact speed of
 //! light in vacuum, 299 792 458 m/s — CODATA/SI brochure, exact by
 //! definition since 1983). Compared with `==`, never a tolerance:
-//! tolerances govern computed cross-platform results, not exact constants
-//! (ironclad rule 3).
+//! tolerances govern computed cross-platform results, not exact constants.
 
 #[test]
 fn speed_of_light_is_the_si_exact_value() {

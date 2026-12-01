@@ -2,7 +2,7 @@
 //! source of wavelength-unit spellings.
 //!
 //! Expected values are independent literals, never derived from the code
-//! under test (ironclad rule 2: no tautology).
+//! under test (no tautology).
 
 use netwave::frequency::{IntoEnumIterator, WavelengthUnit};
 
@@ -33,7 +33,7 @@ fn as_ref_is_the_canonical_spelling() {
 #[test]
 fn multipliers_are_exact_powers_of_ten() {
     // SI prefixes (centi 10^-2 … nano 10^-9): exact decimal literals,
-    // compared with ==, never a tolerance (ironclad rule 3).
+    // compared with ==, never a tolerance.
     assert_eq!(WavelengthUnit::m.multiplier(), 1e0);
     assert_eq!(WavelengthUnit::cm.multiplier(), 1e-2);
     assert_eq!(WavelengthUnit::mm.multiplier(), 1e-3);

@@ -1,15 +1,15 @@
 //! Functional surface of `Frequency`.
 //!
 //! Expected values are independent literals / closed-form, never derived
-//! from the code under test (ironclad rule 2). Same-machine native
+//! from the code under test. Same-machine native
 //! comparisons are bit-exact (`==`); cross-platform (wasm) comparisons use
-//! tolerances (ironclad rule 3; core tests keep test-local constants).
+//! tolerances (core tests keep test-local constants).
 
 use netwave::frequency::{Frequency, FrequencyUnit, WavelengthUnit};
 
 #[test]
 fn from_f_multiplies_by_unit_into_hz() {
-    // from_f takes values IN `unit` and stores Hz (governance rule 1).
+    // from_f takes values IN `unit` and stores Hz.
     let f = Frequency::from_f(vec![1.0, 2.0, 5.0], FrequencyUnit::GHz);
     assert_eq!(f.f().unwrap(), vec![1e9, 2e9, 5e9]);
     let hz = Frequency::from_f(vec![2.5], FrequencyUnit::Hz);
@@ -58,7 +58,7 @@ fn from_wavelength_computes_hz_from_meters() {
 #[test]
 fn wavelength_round_trips_to_hz() {
     // λ↔f is a computed round-trip, so it is governed by a relative
-    // tolerance, never bit-exact (ironclad rule 3; test-local constant).
+    // tolerance, never bit-exact (test-local constant).
     let core_tol = 1e-12;
     let f = Frequency::from_f(vec![1e9, 2e9, 5e9], FrequencyUnit::Hz);
     let wl = f.wavelength(WavelengthUnit::mm, 2.2).unwrap();

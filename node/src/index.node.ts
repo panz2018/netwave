@@ -16,13 +16,13 @@ import {
 // Vocabulary + class re-exports: the enum (numeric JS object), the
 // passthrough function, and the Frequency/Touchstone classes come straight
 // from the napi-generated glue, never re-declared here — a second copy of
-// any name list could drift from core (ironclad rule 12). Construction is
-// through `fromX` factories (ironclad rule 15); reclamation is the
+// any name list could drift from core. Construction is
+// through `fromX` factories; reclamation is the
 // instance method `drop()`. `SPEED_OF_LIGHT` is the napi const re-export of
-// the core constant (single definition site, ironclad rule 11).
+// the core constant (single definition site).
 export { Frequency, FrequencyUnit, frequencyUnits, SPEED_OF_LIGHT, Touchstone, WavelengthUnit };
 
-// Protocol hook (ironclad rule 9): `console.log(f)` auto-prints the core
+// Protocol hook: `console.log(f)` auto-prints the core
 // display string. The napi macro cannot attach a symbol-keyed method (its
 // inspect attribute is disabled upstream), so the hook is this ONE line
 // delegating to the generated `toString()` — a name passthrough, exempt from

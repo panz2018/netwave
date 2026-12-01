@@ -1,9 +1,9 @@
 /** Node binding roundtrip test (RED first: `Touchstone.fromData` missing /
  * `get_s` still a `to_vec` copy → red). Data entry is the `fromData`
- * factory (ironclad rule 15 — no bare constructor); zero-copy evidence is
+ * factory (no bare constructor); zero-copy evidence is
  * the external `s` view written in place and read back through a derived
  * domain (`data("S","MA")`), converted back to RI and compared to the
- * written value (independent channel, ironclad rule 2). Reclamation is
+ * written value (independent channel). Reclamation is
  * `drop()`. */
 import { describe, expect, it } from "vitest";
 import { Frequency, Touchstone } from "../src/index.node.ts";

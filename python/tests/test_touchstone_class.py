@@ -1,8 +1,8 @@
 """Touchstone pyclass surface (spec: touchstone-core).
 
-Expected values are independent literals / closed-form (ironclad rule 2).
+Expected values are independent literals / closed-form.
 Same-machine roundtrips are bit-exact for RI; MA/DB compare within the
-manifest core_tol (ironclad rule 3).
+manifest core_tol.
 """
 
 import math
@@ -242,7 +242,7 @@ def test_write_file_corrects_extension(tmp_path) -> None:
 # --- byte boundary (from_bytes / to_bytes) -------------------------------------
 
 # ASCII body; the µ comment marker is injected at the byte level so tests
-# control the exact encoding bytes (ironclad rule 2: independent literals).
+# control the exact encoding bytes (independent literals).
 _BODY_1P = b"# GHZ S RI R 50\n1.0 1.0 0.1\n2.0 0.9 -0.2\n"
 _LATIN1 = b"! \xb5\n" + _BODY_1P  # µ as single byte B5 (invalid UTF-8)
 _UTF8 = "! \u00b5\n".encode("utf-8") + _BODY_1P  # µ as C2 B5

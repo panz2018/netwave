@@ -88,7 +88,7 @@ class TestMacroAttributeExemption:
     region whose count never merges back from the macro-generated wrappers
     (rustc#79651), so the line shows 0 even when every method runs. llvm-cov
     honors no line-level exclusion marker (LCOV_EXCL_* is lcov-perl only;
-    `#[coverage(off)]` is nightly-only, LL-020), so the grading layer exempts
+    `#[coverage(off)]` is nightly-only), so the grading layer exempts
     by pattern: line missed in the report + source line matches the macro
     attribute + the next code line (skipping attrs/comments) starts `impl`.
     A missed line whose source cannot be read is never exempted — it stays

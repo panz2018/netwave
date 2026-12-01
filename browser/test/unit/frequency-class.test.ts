@@ -1,9 +1,9 @@
 /** Browser functional surface roundtrip.
  *
  * Runs under Node (fake worker harness) AND a real browser unchanged.
- * Expected values are independent literals / closed-form (ironclad rule 2).
+ * Expected values are independent literals / closed-form.
  * The λ↔f roundtrip crosses the worker realm, so it references the manifest
- * core_tol (relative); the constant is exact (ironclad rule 3). */
+ * core_tol (relative); the constant is exact. */
 import { beforeAll, describe, expect, it } from "vitest";
 import { type Harness, installResidentWorkerHarness } from "./harness.ts";
 
@@ -49,7 +49,7 @@ describe("browser frequency functional surface", () => {
 
   it("illegal unit string rejects quoting the input", async () => {
     const m = await import("../../src/index.browser.ts");
-    // The setter is fire-and-forget (worker boundary, ironclad rule 8), so
+    // The setter is fire-and-forget (worker boundary), so
     // the error contract is observable on the awaited factory path instead:
     // fromF with an illegal unit string rejects, quoting the input.
     await expect(m.Frequency.fromF(new Float64Array([1.0]), "Hzz" as never)).rejects.toThrow(/Hzz/);
