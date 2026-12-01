@@ -57,7 +57,10 @@ STAGE_WORDS = re.compile(r"阶段\s*[0-9]|stage [0-9]|phase[- ][0-9]|\bskeleton\
 
 # Pointers into development documents: reading the code must never require
 # opening a spec, ledger, or planning document.
-DEV_DOC_POINTERS = re.compile(r"spec: |LL-[0-9]+|铁律[一二三四五六七八九十]+|openspec/|Plan/")
+DEV_DOC_POINTERS = re.compile(
+    r"spec: |LL-[0-9]+|铁律[一二三四五六七八九十]+"
+    r"|ironclad rule \d+|\brule[- ]?\d+\b|openspec/|Plan/"
+)
 
 # Archaeology narration: describes a transition from a previous state instead
 # of the current contract.
@@ -96,6 +99,7 @@ EXEMPT_DIRS = (
     ".claude",
     ".pytest_cache",
     "coverage",
+    "tmp",
 )
 
 # Files skipped entirely: generated artifacts, frozen history, and the workflow
@@ -148,18 +152,65 @@ def is_comment(line: str) -> bool:
     return s.startswith(COMMENT_PREFIXES)
 
 
+def is_hash_lang(rel: str) -> bool:
+    """Python and allowlist text treat an inline hash as a comment start,
+    unlike the other suffixes which only scan whole comment-prefixed lines."""
+    return rel.endswith(".py") or rel.endswith("_allowlist.txt")
+
+
+def comment_slice(line: str, hash_lang: bool) -> str:
+    """Return the comment text to scan, or '' when the line has no comment.
+
+    For hash languages (Python, allowlist text) the comment begins at the
+    first hash that is not inside a string literal: a hash whose preceding
+    text carries an odd count of unescaped single or double quotes sits inside
+    a string and is skipped. Other suffixes keep the whole-line rule."""
+    if not hash_lang:
+        return line if is_comment(line) else ""
+    i = 0
+    while True:
+        h = line.find("#", i)
+        if h == -1:
+            return ""
+        head = line[:h]
+        single = _count_unescaped(head, "'")
+        double = _count_unescaped(head, '"')
+        if single % 2 == 0 and double % 2 == 0:
+            return line[h:]
+        i = h + 1
+
+
+def _count_unescaped(text: str, quote: str) -> int:
+    """Count occurrences of `quote` not preceded by a backslash escape."""
+    count = 0
+    pos = text.find(quote)
+    while pos != -1:
+        backslashes = 0
+        j = pos - 1
+        while j >= 0 and text[j] == "\\":
+            backslashes += 1
+            j -= 1
+        if backslashes % 2 == 0:
+            count += 1
+        pos = text.find(quote, pos + 1)
+    return count
+
+
 def iter_scanned_files(root: str):
     """Yield (path, relpath) for every scannable source/config file.
 
     os.walk is used instead of glob because glob skips dot-prefixed paths, and
-    the scan surface includes .github/workflows/ci.yml and .openspec.yaml."""
+    the scan surface includes .github/workflows/ci.yml and .openspec.yaml.
+    scripts/*_allowlist.txt is scanned too: each line is human-readable prose
+    that must not carry development-document pointers."""
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = sorted(d for d in dirnames if d not in EXEMPT_DIRS)
         for name in sorted(filenames):
-            if not name.endswith(tuple("." + s for s in SCAN_SUFFIXES)):
-                continue
             path = os.path.join(dirpath, name)
             rel = os.path.relpath(path, root).replace("\\", "/")
+            is_allowlist = rel.startswith("scripts/") and name.endswith("_allowlist.txt")
+            if not is_allowlist and not name.endswith(tuple("." + s for s in SCAN_SUFFIXES)):
+                continue
             if is_exempt(rel):
                 continue
             if "/dist/" in rel or rel.startswith("dist/") or "/generated" in rel:
@@ -215,13 +266,15 @@ def main() -> int:
     ]
 
     bad = 0
-    for path, _rel in iter_scanned_files(root):
+    for path, rel in iter_scanned_files(root):
+        hash_lang = is_hash_lang(rel)
         with open(path, encoding="utf-8") as f:
             for i, line in enumerate(f, 1):
-                if not is_comment(line):
+                comment = comment_slice(line, hash_lang)
+                if not comment:
                     continue
                 for pat in patterns:
-                    if pat.search(line):
+                    if pat.search(comment):
                         print(f"STALE REF      {path}:{i} {line.strip()[:70]}")
                         bad += 1
                         break

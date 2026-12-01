@@ -298,3 +298,61 @@ class TestCjkGate:
         # Fullwidth punctuation without an ideograph is not flagged.
         _write(tmp_path, "core/src/lib.rs", 'V = "ok，（）「」"')
         assert _scan(tmp_path) == 0
+
+
+class TestEnglishRuleNumberPointers:
+    """Iron-rule numbers written in English are development-document pointers
+    and must be reported, alongside the existing Chinese form."""
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "// " + "ironclad rule 15 construction only through fromX",
+            "# " + "rule 2 tolerance manifest",
+            "// " + "rule-15 forbids a bare constructor",
+        ],
+    )
+    def test_english_rule_number_in_comment_is_red(self, tmp_path, capsys, line):
+        _write(tmp_path, "core/src/lib.rs", line, "fn main() {}")
+        assert _scan(tmp_path) == 1
+        assert "core/src/lib.rs:1" in capsys.readouterr().out
+
+
+class TestInlineHashAndQuotes:
+    """For .py and allowlist .txt, an inline hash begins a comment; a hash
+    inside a string literal (odd unescaped quote count before it) does not."""
+
+    def test_inline_hash_comment_in_py_is_red(self, tmp_path, capsys):
+        _write(tmp_path, "core/src/helper.py", "x = 1  # " + "rule 2 tolerance")
+        assert _scan(tmp_path) == 1
+        assert "core/src/helper.py:1" in capsys.readouterr().out
+
+    def test_hash_inside_string_literal_is_green(self, tmp_path, capsys):
+        _write(tmp_path, "core/src/helper.py", 'x = "' + chr(35) + " openspec/x" + '"')
+        assert _scan(tmp_path) == 0
+        assert "OK" in capsys.readouterr().out
+
+    def test_escaped_quote_before_hash_is_green(self, tmp_path, capsys):
+        # An escaped double quote before the hash must not flip the parity:
+        # the hash still sits inside the string, so the line stays green.
+        _write(tmp_path, "core/src/helper.py", 'x = "a \\" b ' + chr(35) + " rule 2")
+        assert _scan(tmp_path) == 0
+        assert "OK" in capsys.readouterr().out
+
+    def test_allowlist_line_hash_comment_is_red(self, tmp_path, capsys):
+        _write(
+            tmp_path,
+            "scripts/dead_symbols_allowlist.txt",
+            "liveCount # " + "rule15 free verb witness",
+        )
+        assert _scan(tmp_path) == 1
+        assert "scripts/dead_symbols_allowlist.txt:1" in capsys.readouterr().out
+
+
+class TestTmpExemption:
+    """The tmp build directory is exempt like the other build directories."""
+
+    def test_marker_under_tmp_is_not_scanned(self, tmp_path, capsys):
+        _write(tmp_path, "oracle/tmp/probe.py", "# " + "LL-011 pointer")
+        assert _scan(tmp_path) == 0
+        assert "OK" in capsys.readouterr().out
