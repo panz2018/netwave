@@ -50,7 +50,7 @@ delta。
 - `AGENTS.md`（AI 必读区两处）
 - `Plan/总体计划.md`、`Plan/发布许可打包.md`、`Plan/体检-2026-12-01.md`
 - `pnpm-workspace.yaml`
-- 实测证据文件落于本 change 目录（`measure-first-gate-evidence.md`）
+- 实测证据并入 `Plan/体检-2026-12-01.md` 维度④（原独立证据文件已迁入）
 
 ## Non-goals
 

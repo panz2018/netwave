@@ -24,7 +24,7 @@
 - [x] `先实测后立项`：构造 LL-011 失败样本（unix 路径写 GITHUB_PATH 的 CI
       步骤片段）与 LL-013 失败样本（不带 token 的 API 调用步骤），分别跑
       `pnpm check` 与本地 act/手工审查口径验证现有闸门是否拦截；结论与证据
-      写入本 change 目录 `measure-first-gate-evidence.md`——拦不住则登记
+      写入 `Plan/体检-2026-12-01.md` 维度④——拦不住则登记
       "另开 change 装闸门"结论，拦住则在证据文件记"假想威胁"销案
 - [x] `change承载`：核对本 change proposal.md 已定裁决七条与上述任务一一对应，
       缺载体即补
