@@ -66,7 +66,7 @@ def freshness_mark(installed: str, latest: str) -> str:
 def latest_version(source: tuple[str, ...]) -> str:
     """Resolve the newest version for a probe source tuple:
     ("npm", pkg) | ("github", repo) | ("github-tags", repo) |
-    ("endoflife", product, "lts"|"stable")."""
+    ("git-clone", url) | ("endoflife", product, "lts"|"stable")."""
     if source[0] == "npm":
         return fetch_json(f"https://registry.npmjs.org/{source[1]}")["dist-tags"]["latest"]
     if source[0] == "github":
@@ -75,6 +75,16 @@ def latest_version(source: tuple[str, ...]) -> str:
         # rustup ships git tags, not GitHub Releases.
         tags = fetch_json(f"https://api.github.com/repos/{source[1]}/tags")
         return tags[0]["name"] if tags else "?"
+    if source[0] == "git-clone":
+        # A repo tracked by local clone (no registry): read its remote tags with
+        # `git ls-remote --tags` and pick the highest semver. Peeled tags carry a
+        # ^{} suffix; non-version refs (v, main) are dropped.
+        rc, out = run_cmd(f"git ls-remote --tags {source[1]}")
+        if rc != 0:
+            raise RuntimeError(out or f"git ls-remote failed for {source[1]}")
+        names = [ln.split("refs/tags/", 1)[-1].replace("^{}", "") for ln in out.splitlines()]
+        versions = [n.lstrip("v") for n in names if is_stable_version(n.lstrip("v"))]
+        return max(versions, key=parse_version) if versions else "?"
     if source[0] == "endoflife":
         data = fetch_json(f"https://endoflife.date/api/{source[1]}.json")
         if source[2] == "lts":

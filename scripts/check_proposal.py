@@ -553,6 +553,36 @@ def check_guidance_coverage(change_dir):
     return [anchor for anchor in anchors if not any(anchor in ln for ln in checked)]
 
 
+def check_verify_field(change_dir):
+    """Return errors for the `验证:` field rule on one change: every task item in
+    tasks.md MUST carry a `验证:` field (a backticked command or `none`), so each
+    task states how its completion is verified. An item is a `- [ ]`/`- [x]` line
+    plus its indented continuation lines (markdown wraps long task text, so the
+    field may sit on any of them). Missing field -> red with the checkbox line number."""
+    tasks = change_dir / "tasks.md"
+    if not tasks.is_file():
+        return []
+    rel = _rel(change_dir)
+    errors = []
+    cur_no, cur_has = None, False
+
+    def _flush():
+        if cur_no is not None and not cur_has:
+            errors.append(
+                f"{rel}:{cur_no}: task line has no `验证:` field "
+                "(every task must state its verification command or `验证: none`)"
+            )
+
+    for i, ln in enumerate(tasks.read_text(encoding="utf-8").splitlines(), 1):
+        if TASK_LINE.match(ln):
+            _flush()
+            cur_no, cur_has = i, "验证:" in ln
+        elif cur_no is not None and ln.strip():
+            cur_has = cur_has or "验证:" in ln
+    _flush()
+    return errors
+
+
 def check_decision_capture(change_dir):
     """Return errors for the `## 已定裁决` decision-capture rule on one change.
 
@@ -645,6 +675,7 @@ def main() -> int:
             )
         if (change_dir / "proposal.md").is_file():
             errors.extend(check_decision_capture(change_dir))
+        errors.extend(check_verify_field(change_dir))
         errors.extend(check_reference_relocation(change_dir))
         errors.extend(check_old_names_cleared(change_dir))
     if errors:

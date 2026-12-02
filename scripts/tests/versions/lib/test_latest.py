@@ -143,6 +143,28 @@ class TestLatestVersion:
         monkeypatch.setattr(latest, "fetch_json", lambda url: [])
         assert latest_version(("github-tags", "some/repo")) == "?"
 
+    def test_git_clone_picks_highest_version_tag(self, monkeypatch):
+        # git ls-remote --tags prints "<sha>\trefs/tags/<tag>" lines (peeled
+        # tags carry a ^{} suffix); the newest semver tag wins.
+        monkeypatch.setattr(
+            latest,
+            "run_cmd",
+            lambda cmd: (
+                0,
+                "abc\trefs/tags/v6.9.0\ndef\trefs/tags/v7.0.2\nghi\trefs/tags/v7.0.2^{}\n",
+            ),
+        )
+        assert latest_version(("git-clone", "https://github.com/obra/superpowers")) == "7.0.2"
+
+    def test_git_clone_failure_raises(self, monkeypatch):
+        monkeypatch.setattr(latest, "run_cmd", lambda cmd: (128, "fatal: network down"))
+        with pytest.raises(RuntimeError, match="network down"):
+            latest_version(("git-clone", "https://github.com/x/y"))
+
+    def test_git_clone_no_tags_returns_question(self, monkeypatch):
+        monkeypatch.setattr(latest, "run_cmd", lambda cmd: (0, ""))
+        assert latest_version(("git-clone", "https://github.com/x/y")) == "?"
+
     def test_endoflife_lts_skips_non_lts_cycles(self, monkeypatch):
         monkeypatch.setattr(
             latest,

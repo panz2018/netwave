@@ -14,14 +14,14 @@ import pytest
 
 # Closing task lines covering each apply-step anchor, in guidance order.
 ALL = [
-    "- [ ] 4.5 Plan/ 瘦身：本 change 结论若涉及 `Plan/` 对应章节则当场删除。",
-    "- [ ] 4.4 三态时效检查：扫 `openspec/specs/` 全目录，产出更新/新增/退役结论。",
-    "- [ ] 4.9 旧名清零：全仓 grep 本次改名/删除的旧标识符，活文件零残留。",
-    "- [ ] 4.9b 引用归位：逐个改名/删除/移动文件核对 spec/文档位置职责散文。",
-    "- [ ] 4.2 三轴 review：按 governance「元规则 review 三轴」审实现 diff。",
-    "- [ ] 4.3 apply 态体检：对 diff 触碰文件全文只读体检。",
-    "- [ ] 4.7 apply 中途迟到追加的决定已当场写回已定裁决段并补任务。",
-    "- [ ] 4.6 跑 `pnpm check:outdated` 并消化所报 LAG。",
+    "- [ ] 4.5 Plan/ 瘦身：本 change 结论若涉及 `Plan/` 对应章节则当场删除。 验证: none",
+    "- [ ] 4.4 三态时效检查：扫 `openspec/specs/` 全目录，产出更新/新增/退役结论。 验证: none",
+    "- [ ] 4.9 旧名清零：全仓 grep 本次改名/删除的旧标识符，活文件零残留。 验证: `pnpm check`",
+    "- [ ] 4.9b 引用归位：逐个改名/删除/移动文件核对 spec/文档位置职责散文。 验证: none",
+    "- [ ] 4.2 三轴 review：按 governance「元规则 review 三轴」审实现 diff。 验证: none",
+    "- [ ] 4.3 apply 态体检：对 diff 触碰文件全文只读体检。 验证: none",
+    "- [ ] 4.7 apply 中途迟到追加的决定已当场写回已定裁决段并补任务。 验证: none",
+    "- [ ] 4.6 跑 `pnpm check:outdated` 并消化所报 LAG。 验证: `pnpm check:outdated`",
 ]
 
 
@@ -96,7 +96,7 @@ motivation
 
 
 def _valid_tasks() -> str:
-    return "# Tasks\n\n" + "\n".join(ALL) + "\n- [ ] 9.0 落地 `裁决段` 机制。\n"
+    return "# Tasks\n\n" + "\n".join(ALL) + "\n- [ ] 9.0 落地 `裁决段` 机制。 验证: none\n"
 
 
 def _make_change(tmp_path: Path, name: str, proposal: str, tasks: str | None) -> Path:
@@ -715,3 +715,54 @@ def test_real_repo_old_names_clean():
     # The committed tree has no checked 旧名清零 task carrying surviving names.
     change = check_proposal.CHANGES_DIR / "gate-dead-path-references"
     assert check_proposal.check_old_names_cleared(change) == []
+
+
+# --- 验证字段 verify-field rule -------------------------------------------------
+
+
+def _verify_change(tmp_path: Path, tasks_text: str) -> Path:
+    change = tmp_path / "c"
+    change.mkdir()
+    (change / "tasks.md").write_text(tasks_text, encoding="utf-8")
+    return change
+
+
+def test_missing_verify_field(tmp_path: Path) -> None:
+    # A task line without any `验证:` field is red, with its line number.
+    change = _verify_change(tmp_path, "# Tasks\n\n- [ ] 1.1 do it\n")
+    errs = check_proposal.check_verify_field(change)
+    assert len(errs) == 1 and ":3:" in errs[0]
+
+
+def test_verify_none_ok(tmp_path: Path) -> None:
+    # `验证: none` is a legal field (judgement task) — not reported.
+    change = _verify_change(tmp_path, "# Tasks\n\n- [ ] 1.1 judge 验证: none\n")
+    assert check_proposal.check_verify_field(change) == []
+
+
+def test_verify_backticked_command_ok(tmp_path: Path) -> None:
+    change = _verify_change(tmp_path, "# Tasks\n\n- [x] 1.1 run 验证: `true`\n")
+    assert check_proposal.check_verify_field(change) == []
+
+
+def test_verify_field_on_continuation_line_ok(tmp_path: Path) -> None:
+    # A long task wraps; the 验证 field sits on the indented continuation line,
+    # so the whole item carries it and is not reported.
+    change = _verify_change(
+        tmp_path, "# Tasks\n\n- [ ] 1.1 a long task that wraps,\n  验证: `true`\n"
+    )
+    assert check_proposal.check_verify_field(change) == []
+
+
+def test_verify_field_no_tasks_file(tmp_path: Path) -> None:
+    change = tmp_path / "c"
+    change.mkdir()  # no tasks.md
+    assert check_proposal.check_verify_field(change) == []
+
+
+def test_main_missing_verify_field_is_error(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    monkeypatch.setattr(check_proposal, "CHANGES_DIR", tmp_path / "changes")
+    monkeypatch.setattr(check_proposal, "ARCHIVE_DIR", tmp_path / "changes" / "archive")
+    _make_change(tmp_path, "bad", _decision_proposal(["裁决段"]), "# Tasks\n\n- [ ] 1.1 no field\n")
+    assert check_proposal.main() == 1

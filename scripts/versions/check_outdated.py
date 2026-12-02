@@ -80,6 +80,13 @@ PROBES = [
     ("rustc", "rustc --version", ("endoflife", "rust", "stable")),
     ("openspec", "openspec --version", ("npm", "@fission-ai/openspec")),
     ("markdownlint-cli2", "markdownlint-cli2 --version", ("npm", "markdownlint-cli2")),
+    # superpowers: a skills repo tracked by local clone, not a registry package.
+    # Installed = the newest tag at the local clone; latest = remote tags via git.
+    (
+        "superpowers",
+        "git -C ~/.claude/superpowers describe --tags --abbrev=0 2>/dev/null",
+        ("git-clone", "https://github.com/obra/superpowers"),
+    ),
 ]
 
 # probes whose current/target versions are judgeable against repo pins and

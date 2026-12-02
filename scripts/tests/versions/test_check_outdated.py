@@ -169,6 +169,38 @@ class TestOutdatedReportsAndExits:
         line = next(ln for ln in _lines_of(capsys.readouterr().out, "2") if ln.startswith("node"))
         assert "v24.0.0" in line and "LAG" in line
 
+    def test_superpowers_git_clone_probe(self, monkeypatch, capsys):
+        # superpowers is tracked by local clone: installed = newest tag at the
+        # clone (git describe), latest = remote tags (git-clone source). An old
+        # local tag behind the remote reports a LAG in section 2.
+        monkeypatch.setattr(check_outdated, "find_uv_projects", lambda: [])
+        monkeypatch.setattr(check_outdated, "find_python_versions", lambda root: {})
+        monkeypatch.setattr(check_outdated, "action_refs", lambda: set())
+        monkeypatch.setattr(check_outdated, "fetch_json", lambda url: [{"cycle": "3.14"}])
+        monkeypatch.setattr(check_outdated, "refine_node_lts", lambda line: "26.1.1")
+
+        def fake_run(cmd):
+            if cmd.startswith("git -C ~/.claude/superpowers"):
+                return (0, "v7.0.1")
+            return (0, "9.9.9")
+
+        monkeypatch.setattr(check_outdated, "run_cmd", fake_run)
+        seen = []
+
+        def fake_latest(source):
+            if source[0] == "git-clone":
+                seen.append(source)
+                return "v7.0.2"
+            return "9.9.9"
+
+        monkeypatch.setattr(check_outdated, "latest_version", fake_latest)
+        assert check_outdated.main() != 0  # v7.0.1 behind v7.0.2 -> LAG
+        line = next(
+            ln for ln in _lines_of(capsys.readouterr().out, "2") if ln.startswith("superpowers")
+        )
+        assert "v7.0.1" in line and "LAG" in line
+        assert seen == [("git-clone", "https://github.com/obra/superpowers")]
+
 
 class TestRestrictedTargets:
     def test_latest_hitting_a_recorded_combo_advertises_the_next_free_version(
