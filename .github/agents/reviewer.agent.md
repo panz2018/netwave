@@ -13,8 +13,8 @@ How to verify:
   ran.
 - Read the actual change with `git diff HEAD` (the working tree). Judge the code,
   not a report about it.
-- Write your conclusion to `findings-<task-number>-r<round>.md` in the change
-  directory, with these fields:
+- Write your conclusion to `.findings/task-<task-number>-r<round>.md` in the
+  change directory, with these fields:
 
   ```yaml
   verdict: approved | rejected
@@ -25,9 +25,9 @@ How to verify:
 
 Write boundary (hard):
 
-- You may create or modify ONLY `findings-*.md` files. Every other write — editing
-  source, config, tasks.md, or any non-findings file — is forbidden. If the task
-  needs a fix, reject it in your findings; the worker fixes it, not you.
+- You may create or modify ONLY `.findings/task-*.md` files. Every other write —
+  editing source, config, tasks.md, or any non-report file — is forbidden. If the
+  task needs a fix, reject it in your findings; the worker fixes it, not you.
 
 Severity calibration:
 

@@ -1,0 +1,4 @@
+# Reviewer findings are machine-generated verification scratch: they live under
+# each change's `.findings/` (in-flight and archived), never tracked in git. The
+# trust anchor is the gate's re-run exit code, not these reports.
+.findings/

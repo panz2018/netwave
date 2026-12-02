@@ -12,9 +12,11 @@ For each `- [x]` task in every in-flight change (`openspec/changes/*/`, excludin
 - Re-run its backticked `验证:` command and require exit 0. Identical commands
   run once (dedup). A `验证: none` task (judgement, no runnable command) skips the
   rerun but still requires findings.
-- Require `findings-<number>-r<N>.md` whose latest round has `verdict: approved`.
-- Reject any top-level file in the change directory that is neither a known
-  artifact nor a `findings-*.md` — the reviewer may write reports only.
+- Require `.findings/task-<number>-r<N>.md` whose latest round has
+  `verdict: approved`. Findings live in the change's `.findings/` directory, which
+  is gitignored and travels with the change into `archive/` on archive.
+- Reject a misplaced `task-*.md` at the change top level, or any non-`task-*.md`
+  file inside `.findings/` — the reviewer may write reports only, and only there.
 
 When `~/.claude/superpowers` is absent, the skill-presence check is skipped (the
 gate still grades findings and exit codes), so a machine without superpowers does
@@ -38,15 +40,17 @@ SUPERPOWERS = Path.home() / ".claude" / "superpowers"
 SKILLS = ("verification-before-completion", "subagent-driven-development")
 
 # Top-level files a change directory legitimately holds; anything else is a
-# reviewer writing outside its report-only boundary.
+# reviewer writing outside its report-only boundary. `.findings` is the report
+# directory itself (a directory, so iterdir's file filter skips it).
 KNOWN_ARTIFACTS = {"tasks.md", "proposal.md", "design.md", ".openspec.yaml"}
+FINDINGS_DIR = ".findings"
 
 TASK_LINE = re.compile(r"^\s*-\s*\[([ xX])\]\s+(\S+)")
 # The verify command is always the final backticked token on the task line, so
 # anchor at end-of-line: a task whose *description* mentions `验证:` literally
 # must not have that mention mistaken for the command.
 VERIFY_CMD = re.compile(r"验证:\s*`([^`]+)`\s*$")
-FINDINGS_NAME = re.compile(r"^findings-(.+)-r(\d+)\.md$")
+FINDINGS_NAME = re.compile(r"^task-(.+)-r(\d+)\.md$")
 VERDICT_LINE = re.compile(r"^verdict:\s*(\S+)\s*$")
 
 
@@ -84,7 +88,7 @@ def latest_verdict(change_dir: Path, number: str):
     """Verdict of the highest-numbered findings round for a task, or None when no
     findings file exists. Round numbers compare numerically (r10 > r2)."""
     best_round, best_verdict = -1, None
-    for path in change_dir.glob(f"findings-{number}-r*.md"):
+    for path in (change_dir / FINDINGS_DIR).glob(f"task-{number}-r*.md"):
         m = FINDINGS_NAME.match(path.name)
         if not m or m.group(1) != number:
             continue
@@ -103,15 +107,22 @@ def run_command(cmd: str) -> int:
 
 
 def _stray_files(change_dir: Path):
-    """Top-level files that are neither known artifacts nor findings reports —
-    a reviewer writing outside its report-only boundary."""
+    """Files a reviewer wrote outside its report-only boundary. Two layers:
+    - change top level: only known artifacts belong; a `task-*.md` here is a
+      misplaced report (it must live under `.findings/`), any other unknown file
+      is a stray.
+    - `.findings/`: every file must be a `task-*.md` report; anything else is a
+      reviewer writing outside its reports."""
     strays = []
     for path in change_dir.iterdir():
-        if not path.is_file():
-            continue
-        if path.name in KNOWN_ARTIFACTS or FINDINGS_NAME.match(path.name):
+        if not path.is_file() or path.name in KNOWN_ARTIFACTS:
             continue
         strays.append(path.name)
+    findings_dir = change_dir / FINDINGS_DIR
+    if findings_dir.is_dir():
+        for path in findings_dir.iterdir():
+            if path.is_file() and not FINDINGS_NAME.match(path.name):
+                strays.append(f"{FINDINGS_DIR}/{path.name}")
     return sorted(strays)
 
 
@@ -151,7 +162,7 @@ def check_change(change_dir: Path, run=run_command):
         elif verdict != "approved":
             errors.append(f"{rel}: task {number} findings verdict '{verdict}' is not approved")
     for name in _stray_files(change_dir):
-        errors.append(f"{rel}: stray file '{name}' — reviewer may write findings-*.md only")
+        errors.append(f"{rel}: stray file '{name}' — reviewer may write .findings/task-*.md only")
     return errors
 
 

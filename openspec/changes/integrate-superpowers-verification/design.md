@@ -12,8 +12,10 @@
 
 ## 决策二：findings 文件格式
 
-每轮每任务一个文件，落在 change 目录，命名 `findings-<任务号>-r<轮次>.md`
-（如 `findings-2.3-r1.md`），随 change 一起提交。机器可解析字段：
+每轮每任务一个文件，落在 change 目录下的 `.findings/` 子目录，命名
+`task-<任务号>-r<轮次>.md`（如 `.findings/task-2.3-r1.md`）。`.findings/` 由
+`openspec/changes/.gitignore` 排除、不入 git，是 reviewer 的核验草稿；归档时随 change
+目录一起 `mv` 进 `archive/`，只活在写它的本机。机器可解析字段：
 
 ```yaml
 verdict: approved | rejected
@@ -30,10 +32,11 @@ verdict 与 exit_code 两字段判卷。
 1. 解析在途 change 的 `tasks.md`，收集所有 `- [x]` 行的任务号与 `验证:` 字段。
 2. 命令去重：相同 `验证:` 命令只 `subprocess.run` 一次，缓存退出码（Q56）。
 3. 每个 `- [x]`：非 `验证: none` 者复跑命令，退出码非零即红；`验证: none` 者跳过复跑。
-4. 每个 `- [x]`（含 `验证: none`）：核对 change 目录存在 `findings-<任务号>-r*.md`
-   且最新轮次 verdict=approved，缺或未通过即红。
-5. reviewer 越界写检测：change 目录下新增文件 basename MUST 匹配 `findings-*.md`
-   或既有工件名，出现其他新文件即红（配合 FINAL 裁决）。
+4. 每个 `- [x]`（含 `验证: none`）：核对 change 的 `.findings/` 存在
+   `task-<任务号>-r*.md` 且最新轮次 verdict=approved，缺或未通过即红。
+5. reviewer 越界写检测（两层）：change 顶层只许既有工件名，散落 `task-*.md` 即
+   放错位置报红；`.findings/` 内每个文件 MUST 匹配 `task-*.md`，混入其他文件即红
+   （配合 FINAL 裁决）。
 6. `~/.claude/superpowers` 缺失时 SKIP skill 校验，仍跑 3/4/5（Q48）。
    接入点：pre-commit hook + apply 末尾；MUST NOT 进 CI（Q47/Q62）。
 
@@ -51,7 +54,7 @@ change（archive 不回溯，沿用既有范围口径）。
 
 `.github/agents/reviewer.agent.md`：frontmatter `tools: [execute, edit, read]`
 （给 edit 是为写 findings，省得折腾），正文行为纪律 = **只许创建/修改
-`findings-*.md`，其他写动作禁止** + 引用 superpowers `subagent-driven-development`
+`.findings/task-*.md`，其他写动作禁止** + 引用 superpowers `subagent-driven-development`
 的 reviewer 判据（三级严重度、Do Not Trust the Report、Out-of-Scope）。
 
 ## 决策六：superpowers 集成范围（判据非机制）

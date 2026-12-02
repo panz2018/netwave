@@ -22,12 +22,14 @@ worker/reviewer 定义文件 MUST 入库于 `.github/agents/`。本规则 MUST �
 
 - **WHEN** reviewer 核验某任务
 - **THEN** MUST 复跑该任务的 `验证:` 命令取真实退出码、读 `git diff HEAD` 工作区
-  改动，把结论写入 `findings-<任务号>-r<轮次>.md`（含 verdict/command/exit_code/
-  severity 字段）；MUST NOT 采信 worker 自报（本仓 worker 不写任何报告文件）
+  改动，把结论写入 `.findings/task-<任务号>-r<轮次>.md`（含 verdict/command/
+  exit_code/severity 字段；`.findings/` 不入 git，随 change 归档进 archive）；
+  MUST NOT 采信 worker 自报（本仓 worker 不写任何报告文件）
 
 #### Scenario: 打勾无 findings 即红
 
-- **WHEN** `tasks.md` 某任务为 `- [x]` 但 change 目录下无对应 `findings-<任务号>-r*.md`
+- **WHEN** `tasks.md` 某任务为 `- [x]` 但 change 的 `.findings/` 下无对应
+  `task-<任务号>-r*.md`
 - **THEN** `scripts/check_tasks.py` 失败并指明缺 findings 的任务号
 
 #### Scenario: 复跑退出码非零即红
@@ -52,8 +54,9 @@ worker/reviewer 定义文件 MUST 入库于 `.github/agents/`。本规则 MUST �
 
 #### Scenario: reviewer 越界写文件即红
 
-- **WHEN** reviewer 在 change 目录下新增/修改了 `findings-*.md` 以外的文件
-- **THEN** `check_tasks.py` 失败——reviewer 只许写报告，越界写动作即红
+- **WHEN** reviewer 在 change 顶层散落 `task-*.md`，或在 `.findings/` 内新增/修改
+  `task-*.md` 以外的文件
+- **THEN** `check_tasks.py` 失败——reviewer 只许在 `.findings/` 写报告，越界写动作即红
 
 #### Scenario: 修复循环超上限升级裁决
 

@@ -65,7 +65,8 @@ operations:
       - apply 期每个产生改动的任务 MUST 由 worker 子代理执行、reviewer 子代理
         独立核验（运动员≠裁判，见 governance spec「元规则 任务完成须独立核验」）：
         reviewer 复跑该任务 `验证:` 命令取真实退出码、读 git diff HEAD，把结论写
-        findings-<任务号>-r<轮次>.md（只许写 findings，其他写动作禁止）；每个 `- [x]`
+        .findings/task-<任务号>-r<轮次>.md（只许写该目录下的报告，其他写动作禁止；
+        .findings/ 不入 git，随 change 归档一起进 archive）；每个 `- [x]`
         MUST 有 verdict=approved 的 findings，由 scripts/check_tasks.py（命令
         pnpm check:tasks，pre-commit 与 apply 末尾跑，不进 CI）复跑命令并核对
         findings 判卷。worker/reviewer 判据

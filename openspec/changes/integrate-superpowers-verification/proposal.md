@@ -98,8 +98,11 @@
 - `闸门复跑退出码`：`check_tasks.py` 对每个 `- [x]` 的 `验证:` 命令复跑取真实退出码（Q26）。
 - `check_tasks闸门`：新闸门只在 pre-commit 与 apply 末尾跑，不进 CI（Q31/Q47/Q62）。
 - `check_proposal扩验`：`check_proposal.py` 校验每个勾带 `验证:` 字段，只查在途 change（Q18/Q19）。
-- `findings格式`：reviewer 写 `findings-<任务号>-r<轮次>.md`，含 verdict/command/
-  exit_code/severity 字段（Q59）。
+- `findings格式`：reviewer 写 `.findings/task-<任务号>-r<轮次>.md`，含 verdict/
+  command/exit_code/severity 字段（Q59）；`.findings/` 由 `openspec/changes/.gitignore`
+  排除、不入 git，是 reviewer 本机核验草稿，归档时随 change 目录 `mv` 进 archive
+  （Q1）；越界写检测两层——change 顶层禁散落 `task-*.md`、`.findings/` 内只准
+  `task-*.md`（Q2）。
 - `每勾带findings`：每个 `- [x]` MUST 有对应 findings 文件，verdict=approved 才算过（Q60）。
 - `reviewer只写报告`：reviewer 给 `edit` 权限但只许写 findings 文件，其他写动作禁止（FINAL）。
 - `五级修复循环`：修复循环上限 5 轮，1-3 同 worker、4-5 fresh+更强模型、第 5 轮仍红升级主代理裁决。

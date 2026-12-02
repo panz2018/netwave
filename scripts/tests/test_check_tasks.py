@@ -21,7 +21,9 @@ def _change(tmp_path: Path, tasks_text: str) -> Path:
 
 
 def _findings(change: Path, number: str, round_no: int, verdict: str) -> None:
-    (change / f"findings-{number}-r{round_no}.md").write_text(
+    findings = change / ".findings"
+    findings.mkdir(exist_ok=True)
+    (findings / f"task-{number}-r{round_no}.md").write_text(
         f"verdict: {verdict}\ncommand: true\nexit_code: 0\nseverity: none\n", encoding="utf-8"
     )
 
@@ -68,7 +70,9 @@ def test_parse_verdict_unreadable_is_none(tmp_path: Path) -> None:
 
 def test_latest_verdict_ignores_non_numeric_round(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    (change / "findings-1.1-rX.md").write_text("verdict: approved\n", encoding="utf-8")
+    findings = change / ".findings"
+    findings.mkdir()
+    (findings / "task-1.1-rX.md").write_text("verdict: approved\n", encoding="utf-8")
     assert check_tasks.latest_verdict(change, "1.1") is None  # glob matches, regex does not
 
 
@@ -177,6 +181,24 @@ def test_known_artifacts_and_findings_allowed(tmp_path: Path) -> None:
     (change / ".openspec.yaml").write_text("y", encoding="utf-8")
     (change / "specs").mkdir()  # subdir is not a stray top-level file
     assert check_tasks.check_change(change, run=lambda _c: 0) == []
+
+
+def test_misplaced_findings_at_top_level_is_stray(tmp_path: Path) -> None:
+    # A task-*.md report left at the change root (not under .findings/) is stray.
+    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
+    _findings(change, "1.1", 1, "approved")
+    (change / "task-1.1-r1.md").write_text("verdict: approved\n", encoding="utf-8")
+    errs = check_tasks.check_change(change, run=lambda _c: 0)
+    assert any("task-1.1-r1.md" in e for e in errs)
+
+
+def test_non_report_file_in_findings_dir_is_stray(tmp_path: Path) -> None:
+    # A non-task-*.md file inside .findings/ is a reviewer writing outside reports.
+    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
+    _findings(change, "1.1", 1, "approved")
+    (change / ".findings" / "notes.md").write_text("x", encoding="utf-8")
+    errs = check_tasks.check_change(change, run=lambda _c: 0)
+    assert any(".findings/notes.md" in e for e in errs)
 
 
 # --- superpowers skill skip ----------------------------------------------------
