@@ -1,7 +1,7 @@
 {
   "name": "netwave-workspace",
   "private": true,
-  "packageManager": "pnpm@12.25.1",
+  "packageManager": "pnpm@12.26.0",
   "scripts": {
     "check": "pnpm check:md && pnpm check:ts && pnpm check:rs && pnpm check:py && pnpm check:meta",
     "fix": "pnpm fix:md && pnpm fix:ts && pnpm fix:rs && pnpm fix:py",
@@ -25,8 +25,8 @@
     "test:cross": "bash scripts/run/test_cross.sh"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.9",
+    "@biomejs/biome": "^2.6.10",
     "markdownlint-cli2": "0.24.2",
-    "prettier": "^3.10.1"
+    "prettier": "^3.10.2"
   }
 }
