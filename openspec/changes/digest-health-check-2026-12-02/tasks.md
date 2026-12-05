@@ -39,4 +39,4 @@
 - [x] 6.6 三轴 review：按 governance spec「元规则 review 三轴」对照本 change 工件审 diff，硬伤清零（锚点 `三轴`）。验证: `pnpm check`
 - [x] 6.7 apply 态被触碰文件全文只读体检，发现落 Plan/ 等点名（锚点 `体检`）。验证: `pnpm check:md`
 - [x] 6.8 迟到追加复查：`已定裁决` 每关键词载体任务已打勾（锚点 `迟到追加`）。验证: `pnpm check:meta`
-- [ ] 6.9 最后一项：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化所报 LAG，复跑至退出码 0（锚点 `check:outdated`）。验证: `pnpm check:outdated`
+- [x] 6.9 最后一项：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化所报 LAG，复跑至退出码 0（锚点 `check:outdated`）。验证: `pnpm check:outdated`
