@@ -158,9 +158,9 @@ change（出处：change `enforce-decision-capture-in-change`）。
 
 ## Plan/ 生命周期
 
-只放未执行任务，结论吸收后删除，终态整目录清空——唯一正文见
-[openspec/config.yaml](openspec/config.yaml) 的 `operations` 段（apply/archive
-钩子自动注入）。新改进想法一律先落 `Plan/` 新 md，不在对话里口头遗留。
+唯一正文见 [openspec/config.yaml](openspec/config.yaml) 的 `operations` 段
+（apply/archive 钩子自动注入）。新改进想法一律先落 `Plan/` 新 md，不在对话里
+口头遗留。
 
 ## Markdown 校验
 

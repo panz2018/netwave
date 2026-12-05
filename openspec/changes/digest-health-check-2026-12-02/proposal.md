@@ -24,8 +24,10 @@ governance spec 铁律四把一套**从未进过 git 的机制**（`oracle/uv.lo
   其发现不追溯影响已完成的归档」（即 `根治虚假完成声明-2026-12-03.md` §六）。
 - `AGENTS.md:160-162`「Plan/ 生命周期」删三条正文复述，留指向 config.yaml
   的指针 + "新改进想法先落 Plan/"一句（非复述，删则丢规则）。
-- 删 `Plan/测试规划.md:66-131`「I/O 边界与编码契约」整节（契约已进
-  touchstone-core spec），`:346` 内部锚点改指该 spec。
+- `Plan/测试规划.md`「I/O 边界与编码契约」节只删已落地部分（字符串/字节
+  边界与编码契约，契约已进 touchstone-core spec），未落地的文件边界设计
+  决策保留为「文件边界动词设计决策（未落地）」节；指向原节的内部锚点改指
+  该 spec。
 - 删 `Plan/总体计划.md:65-68`「公开面收敛（同期）」段（已交付）。
 - 新增一条 LL 到 `lessons-learned/workflow.md` + INDEX：交付声明 MUST 有
   可复跑命令背书（"四端 golden 全绿"凭空声明的防复发）。
@@ -89,7 +91,7 @@ governance spec 铁律四把一套**从未进过 git 的机制**（`oracle/uv.lo
 - `config.yaml指针化`：worker/reviewer 段只留一句指针，机制细节全删（Q6=A）。
 - `archive措辞收紧`：archive guidance「不阻塞归档」改「MUST 执行；发现不追溯影响归档」（Q4=A）。
 - `AGENTS去重`：Plan/ 生命周期节删三条正文复述，留指针 + "新想法先落 Plan/"（Q5=A）。
-- `I-O边界节删除`：删 `Plan/测试规划.md:66-131` 整节，`:346` 锚点改指 touchstone-core spec（⑤-1）。
+- `I-O边界节删除`：`Plan/测试规划.md` 该节只删已落地部分（字符串/字节边界与编码契约已进 touchstone-core spec），未落地的文件边界设计决策保留为「未落地」节——人工改判 2026-12-04：体检档"整节已完成"结论未经逐条实证，`to_file`/`from_file` 实际未落地（LL-119 教训适用）。
 - `公开面收敛段删除`：删 `Plan/总体计划.md:65-68` 段（⑤-2）。
 - `golden全绿记LL`：新增 LL 到 workflow 分片 + INDEX，交付声明须命令背书（Q10=A）。
 - `体检档删除`：发现全部吸收后删 `Plan/体检-2026-12-02.md`（Q7=A）。

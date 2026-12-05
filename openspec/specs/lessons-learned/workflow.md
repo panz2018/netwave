@@ -436,3 +436,39 @@
 - 复发检测：人工纠正即本条复发——agent 回复里出现"用户说X / 你要我X / 继续做X"而用户
   上一条消息无 X 原话，即捏造指令；review 时核对执行写操作前回复是否先出现加引号的
   用户原话片段，漏引用即越权
+
+### LL-119 交付/全绿声明 MUST 有可复跑命令背书，无产物即凭空声明
+
+- 犯过：`Plan/总体计划.md`（声明写于 2026-10）声称 touchstone-core 交付"四端 golden
+  全绿"，并把 `gen_golden.py` / oracle uv 环境列为已交付。实际 `gen_golden.py`
+  从未进过 git（`git log --all -- '**/gen_golden.py'` 为空），四个 binding 的测试
+  目录零 golden 引用，CI 亦无 golden 步骤——交付声明纯属凭空。2026-12-02 体检发现。
+  复发（2026-12-04，本条落地同轮）：消化该体检档发现时照抄其"整节已完成"结论删
+  `Plan/测试规划.md` I/O 边界整节，未逐条实测——`to_file`/`from_file` 实际未落地
+  （core 无 `to_file`、浏览器 `writeFile` 仍返回 void），被人工纠正后恢复未落地
+  部分。教训：体检档/上游文档的"已完成"结论同样是待证声明，删除前 MUST 对每个
+  子项跑存在性检查（grep 符号/产物），不得整节转信。
+- 根因：roadmap/总结类散文凭"计划里说过"的记忆书写而非环境实测；没有任何闸门把交付
+  声明对照可复跑命令核验；"全绿"在文档里被当成装饰词而非可检验断言来写。
+- 规则：常驻文档（Plan/、README、spec）中"已交付/全绿/已完成"类声明 MUST 能当场给出
+  可复跑验证命令（测试命令、`git log` 产物存在性检查）；写声明前先跑一遍，跑不出即写
+  "未实施"并指向设计文档。机制未落地时 spec 铁律 MUST 写成条件式（落地后生效），
+  MUST NOT 写成既成事实。
+- 复发检测：体检维度①（文档断言 vs 环境实测）命中即本条复发；review 时核对新增
+  "已交付/全绿"字样是否附验证命令，未附即打回。
+
+### LL-120 任务验证命令 MUST NOT 是提交钩子自身或其祖先，否则复跑递归爆炸
+
+- 犯过：tasks.md 6.8 验证命令写 `pnpm check:tasks`，而 pre-commit 钩子正是
+  `check_tasks.py`——钩子复跑每个已勾任务的验证命令时撞上"复跑我自己"，
+  每层再全套重跑，提交卡死数分钟被人工叫停（2026-12-04）。
+- 根因：起草 tasks.md 时只按"这条任务该验什么"选命令，没核对所选命令与
+  判卷器（check_tasks.py）的调用关系；`验证:` 字段会被判卷器**执行**，
+  选它自己或含它的聚合入口（`pnpm check` 不含 check:tasks 但 `check:meta`
+  含 check_proposal——同族自指同理要查）即递归。
+- 规则：写 `验证:` 命令前 MUST 确认该命令不会（直接或间接）调用
+  `scripts/check_tasks.py`——判卷器自身、`pnpm check:tasks` 禁作验证命令；
+  载体/锚点类判定选 `pnpm check:meta`（判卷在 check_proposal.py，效果等价）。
+- 复发检测：提交/apply 末尾 `check:tasks` 运行时长异常（远超全量 check）
+  或出现嵌套 `check_tasks.py` 进程，即本条复发——查 tasks.md 验证命令是否
+  含 `check:tasks`/`check_tasks.py`。
