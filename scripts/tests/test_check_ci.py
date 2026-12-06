@@ -171,9 +171,42 @@ def test_package_script_delegating_cross_package_is_followed(tmp_path: Path) -> 
 
 
 def test_non_test_scripts_ignored(tmp_path: Path) -> None:
+    # Human-tool keys stay ungoverned even though their names carry check/type
+    # semantics; only `test:*` and the exact name `typecheck` are wired gates.
     root = _root(
         tmp_path,
-        {"check:ts": "biome check .", "build": "tsc"},
+        {"check:ts": "biome check .", "build": "tsc", "fix:ts": "biome fix .", "dev": "vite"},
+        "jobs:\n  lint:\n    steps: []\n",
+    )
+    assert check_ci.check(root) == []
+
+
+def test_typecheck_detached_is_reported(tmp_path: Path) -> None:
+    # A subpackage `typecheck` that neither appears in ci.yml nor is invoked by
+    # any CI-wired command is a false gate: the docs claim a type gate that never
+    # runs. The gate governs the exact name `typecheck`.
+    root = _root(tmp_path, {}, "jobs:\n  browser:\n    steps: []\n")
+    _write_pkg(root / "browser", {"typecheck": "tsc --noEmit"})
+    assert _missing_names(check_ci.check(root)) == ["typecheck"]
+
+
+def test_typecheck_wired_via_caller_passes(tmp_path: Path) -> None:
+    # The same `typecheck` passes once a CI-wired command reaches it: ci.yml runs
+    # the package `test`, whose value calls `pnpm typecheck` (bare same-package).
+    root = _root(tmp_path, {}, "jobs:\n  browser:\n    steps:\n      - run: pnpm -C browser test\n")
+    _write_pkg(
+        root / "browser",
+        {"test": "pnpm test:unit && pnpm typecheck", "typecheck": "tsc --noEmit"},
+    )
+    assert check_ci.check(root) == []
+
+
+def test_typechecks_substring_lookalike_not_governed(tmp_path: Path) -> None:
+    # Exact-name match, not substring: a lookalike key `typechecks` (or
+    # `typecheck:all`) is NOT governed and must not turn red when unwired.
+    root = _root(
+        tmp_path,
+        {"typechecks": "echo noop", "typecheck:all": "echo noop"},
         "jobs:\n  lint:\n    steps: []\n",
     )
     assert check_ci.check(root) == []

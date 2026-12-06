@@ -78,6 +78,9 @@ fi
 python3 scripts/run/clean_stray_profraw.py
 
 pnpm -C browser build
+# Type gate (tsc --noEmit): right after the build so type errors abort before the
+# slow coverage chain below (node runs it last for historical reasons only).
+pnpm -C browser typecheck
 # Node-driven wasm suite (unit-test nature): the same test/unit code the browser
 # job runs, here proving the wasm artifact loads and passes on this node version.
 # TS-only v8 coverage — rust coverage is measured by the browser job below (the

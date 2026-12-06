@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""CI gate completeness (all-package scope): every `test:*` script in EVERY
-package.json — the root plus each workspace package (browser, node, typescript) —
-must be wired into .github/workflows/ci.yml. A script is wired when either its
+"""CI gate completeness (all-package scope): every `test:*` script and the
+exact-named `typecheck` script in EVERY package.json — the root plus each
+workspace package (browser, node, typescript) — must be wired into
+.github/workflows/ci.yml. A script is wired when either its
 exact command value appears verbatim in ci.yml (a `bash <path>.sh` run-script or a
 `pnpm -C <pkg> <cmd>` delegation), OR it is invoked by some command that IS wired
 into ci.yml (transitively, through the package `test` entries and the `.sh` files
@@ -33,6 +34,14 @@ _RE_PNPM_C = re.compile(r"pnpm\s+-C\s+(\S+)\s+([A-Za-z0-9:_-]+)")
 _RE_PNPM_BARE = re.compile(r"(?<!-C )pnpm\s+([A-Za-z0-9:_-]+)")
 # `bash <path>.sh` — a run-script invocation.
 _RE_BASH = re.compile(r"bash\s+(\S+\.sh)")
+
+
+def _governed(name: str) -> bool:
+    """Whether a package.json script key must be wired into CI: any `test:*` or
+    the EXACT name `typecheck`. Exact match on purpose — a broad "name contains
+    check/type/lint" rule would drag human-tool keys (`fix:*`, `build:release`)
+    into false red."""
+    return name.startswith("test:") or name == "typecheck"
 
 
 def _package_jsons(root: Path) -> list[Path]:
@@ -108,8 +117,9 @@ def _reachable_from_ci(root: Path, ci: str) -> set[tuple[str, str]]:
 
 
 def check(root: Path) -> list[dict[str, str]]:
-    """Return every `test:*` script (across all package.json files) that is not
-    wired into ci.yml. Each entry: {pkg, name, value}. Empty means all wired."""
+    """Return every governed script (`test:*` or exact `typecheck`, across all
+    package.json files) that is not wired into ci.yml. Each entry:
+    {pkg, name, value}. Empty means all wired."""
     ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     reachable = _reachable_from_ci(root, ci)
     root_pkg = root / "package.json"
@@ -118,7 +128,7 @@ def check(root: Path) -> list[dict[str, str]]:
         pkgdir = "." if pkg_file == root_pkg else str(pkg_file.parent.relative_to(root))
         scripts = _scripts_of(root, pkgdir)
         for name, value in scripts.items():
-            if not name.startswith("test:"):
+            if not _governed(name):
                 continue
             # Wired directly: the exact command value runs as a ci.yml step.
             if value in ci:
@@ -144,9 +154,9 @@ def main() -> int:
         1
         for pkg_file in _package_jsons(ROOT)
         for name in json.loads(pkg_file.read_text(encoding="utf-8")).get("scripts", {})
-        if name.startswith("test:")
+        if _governed(name)
     )
-    print(f"CI gate check OK: {total} test scripts across all packages wired into ci.yml")
+    print(f"CI gate check OK: {total} test/typecheck scripts across all packages wired into ci.yml")
     return 0
 
 
