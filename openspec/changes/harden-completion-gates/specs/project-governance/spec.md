@@ -29,9 +29,11 @@ MUST 从列表去重跳过——不报错、不递归（"给判卷器加闸门"�
 
 `verdict: approved` 的 findings 文件 MUST 含实质正文，MUST NOT 只有机器头
 （verdict/command/exit_code/severity）——正文按任务类型分级：普通任务 ≥1 行
-非空结论；体检类任务 MUST 含 health-check spec 定义的全部维度标题行与逐维
-结论行（"已查，无"是合法结论）。容差：存在性、逐维标题计数与退出码闸门，
-无数值阈值。
+非空结论；体检类任务 MUST 含维度全名标题行（如"维度①文档断言"）与逐维结论行
+（"已查，无"是合法结论），维度集合按体检态取——findings 头部 `state: apply`
+（缺省即 apply）查①②③④四维，`state: archive` 查①-⑤全五维（health-check
+spec 规定维度⑤与符号级子项仅 archive 态适用）。容差：存在性、逐维标题计数与
+退出码闸门，无数值阈值。
 
 修复循环 MUST NOT 超过 5 轮（第 1-3 轮复用原 worker，第 4-5 轮换 fresh 上下文
 并升级更强模型，第 5 轮仍红升级主代理裁决）；reviewer 发现分 Critical/Important

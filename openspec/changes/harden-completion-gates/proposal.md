@@ -121,6 +121,13 @@
 - `findings正文分级`： approved findings 正文按任务类型分级——普通 ≥1 行结论，
   体检类须全部维度标题 + 逐维结论行（"已查，无"合法），grep 可判
   （grilling 第 2 轮 Q2b）。
+- `维度按态`： 体检类 findings 的维度标题按体检态要求——apply 态查①②③④四维
+  （health-check spec 规定维度⑤与符号级子项仅 archive 态适用），archive 态查
+  ①-⑤全五维；判卷器据 findings 头部 `state: apply|archive` 字段选维度子集，
+  缺该字段按 apply 处理（apply 期定案，防 task 5.6 被误杀）。
+- `维度全名标题`： findings 里维度以全名标题行标记（如"维度①文档断言"），
+  脚本内置全名常量；`scripts/tests/` 单测 grep health-check spec「五维度清单」
+  断言圈号①②③④（archive 加⑤）计数与常量一致，防常量漂移。
 - `归档体检钩子`： 含 `archive/` 移动的 commit，pre-commit 校验归档目录
   `.findings/` 含逐维标题；零发现不落 `Plan/` 文件的既有规则不动
   （grilling 第 2 轮 Q3a）。
@@ -144,6 +151,15 @@
   规则正文保留作解释（`Plan/判卷器重入哨兵-2026-12-04.md` 波及面）。
 - `单change全装`： 判卷器加固 + 修法 2/3/4 + 两批体检裁决装进本单一 change
   （grilling 第 1 轮 Q6/Q7）。
+- `red并入green`： red 夹具任务与 green 实现任务合并为一个任务——worker 先写
+  失败测试看到 red、再实现到 green，验证命令在 green 态退出码 0；red 过程作
+  为证据写进 findings 叙述（apply 期定案：纯 red 任务的验证命令在 red 态必红，
+  与"打勾需退出码 0"新规矩冲突，故 red 不作独立可复跑闸门，由 reviewer 读
+  diff+findings 认定）。
+- `findings免检`： `.findings/`（gitignored、随 change 走、非交付物）加进
+  `.prettierignore` 与 markdownlint 配置忽略——reviewer 报告散文不得弄红
+  `pnpm check`（apply 期实证：task 1.2 r1 报告格式差一次弄红 prettier，
+  reviewer 只能越界重排自己报告才恢复）。
 - `判卷器先行`： tasks.md 里判卷器改造排最前，后续文档修复任务被新闸门直接检验
   （grilling 第 1 轮 Q7）。
 - `Plan档删除`： 落地后同轮删四份 Plan 档，框架选型档保留（grilling 第 2 轮 Q5）。
