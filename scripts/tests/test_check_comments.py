@@ -234,14 +234,9 @@ class TestMainGuard:
 class TestCjkGate:
     """The CJK gate scans every line (not only comments) of the six suffixes
     for CJK ideographs and reports each hit with the offending character and
-    file:line. Two exemptions: a verified spec-title reference shape and the
-    gate's own whitelist. Fixtures write real files under a temp root."""
-
-    def _spec(self, root, cap: str, title: str) -> None:
-        d = os.path.join(str(root), "openspec/specs", cap)
-        os.makedirs(d, exist_ok=True)
-        with open(os.path.join(d, "spec.md"), "w", encoding="utf-8") as fh:
-            fh.write(f"### Scenario: {title}\n")
+    file:line. The only exemptions are the gate's own whitelist and the
+    Chinese-zone directories; citing a spec title never exempts. Fixtures
+    write real files under a temp root."""
 
     def test_cjk_in_run_step_body_is_red(self, tmp_path, capsys):
         # Non-comment line (a ci.yml run: step body) carrying an ideograph.
@@ -251,15 +246,14 @@ class TestCjkGate:
         assert ".github/workflows/ci.yml:1" in out
         assert "搬" in out
 
-    def test_valid_spec_title_reference_is_green(self, tmp_path, capsys):
-        self._spec(tmp_path, "dependency-upgrade", "过期体检命令")
+    def test_spec_title_reference_is_red(self, tmp_path, capsys):
+        # Citing a spec title never earns Chinese in an English-zone file.
         line = 'V = "见「过期体检命令」(specs/dependency-upgrade/spec.md) 一节"'
         _write(tmp_path, "scripts/versions/check_outdated.py", line)
-        assert _scan(tmp_path) == 0
-        assert "OK" in capsys.readouterr().out
+        assert _scan(tmp_path) == 1
+        assert "scripts/versions/check_outdated.py:1" in capsys.readouterr().out
 
     def test_fake_spec_title_is_red(self, tmp_path, capsys):
-        self._spec(tmp_path, "dependency-upgrade", "过期体检命令")
         line = 'V = "见「不存在标题」(specs/dependency-upgrade/spec.md)"'
         _write(tmp_path, "core/src/lib.rs", line)
         assert _scan(tmp_path) == 1

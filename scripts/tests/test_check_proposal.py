@@ -15,14 +15,15 @@ import pytest
 # Closing task lines covering each apply-step anchor, in guidance order.
 ALL = [
     "- [ ] 4.5 Plan/ 瘦身：本 change 结论若涉及 `Plan/` 对应章节则当场删除。 验证: `pnpm check:md`",
-    "- [ ] 4.4 三态时效：扫 `openspec/specs/`，产出更新/新增/退役结论。 验证: `pnpm check:md`",
     "- [ ] 4.9 旧名清零：全仓 grep 本次改名/删除的旧标识符，活文件零残留。 验证: `pnpm check`",
     "- [ ] 4.9b 引用归位：逐个改名/移动文件核对散文。 验证: `pnpm check:meta`",
     "- [ ] 4.2 三轴 review：按 governance「元规则 review 三轴」审实现 diff。 验证: `pnpm check`",
-    "- [ ] 4.3 apply 态体检：对 diff 触碰文件全文只读体检。 验证: `pnpm check:tasks`",
     "- [ ] 4.7 apply 中途迟到追加的决定已当场写回已定裁决段并补任务。 验证: `pnpm check:meta`",
     "- [ ] 4.6 跑 `pnpm check:outdated` 并消化所报 LAG。 验证: `pnpm check:outdated`",
 ]
+
+# An anchor removed from the fixture to exercise the missing-anchor path.
+PROBE_ANCHOR = "三轴"
 
 
 def _write(tmp_path: Path, lines: list[str]) -> Path:
@@ -32,28 +33,28 @@ def _write(tmp_path: Path, lines: list[str]) -> Path:
     return change
 
 
-def test_all_five_anchors_covered(tmp_path: Path) -> None:
+def test_all_anchors_covered(tmp_path: Path) -> None:
     change = _write(tmp_path, ALL)
     assert check_proposal.check_guidance_coverage(change) == []
 
 
 def test_missing_one_anchor_is_error(tmp_path: Path) -> None:
-    change = _write(tmp_path, [ln for ln in ALL if "体检" not in ln])
+    change = _write(tmp_path, [ln for ln in ALL if PROBE_ANCHOR not in ln])
     errs = check_proposal.check_guidance_coverage(change)
-    assert errs == ["体检"]
+    assert errs == [PROBE_ANCHOR]
 
 
 def test_anchor_only_in_prose_is_not_covered(tmp_path: Path) -> None:
-    # 体检 mentioned only in a non-checkbox prose line -> not a covered task.
-    lines = [ln for ln in ALL if "体检" not in ln]
-    lines.append("本 change 的体检步骤见上文说明。")
+    # The anchor mentioned only in a non-checkbox prose line -> not covered.
+    lines = [ln for ln in ALL if PROBE_ANCHOR not in ln]
+    lines.append(f"本 change 的{PROBE_ANCHOR}步骤见上文说明。")
     change = _write(tmp_path, lines)
-    assert check_proposal.check_guidance_coverage(change) == ["体检"]
+    assert check_proposal.check_guidance_coverage(change) == [PROBE_ANCHOR]
 
 
 def test_explicit_skip_line_counts_as_covered(tmp_path: Path) -> None:
-    lines = [ln for ln in ALL if "体检" not in ln]
-    lines.append("- [ ] 4.3 apply 态体检：经人工裁决跳过（2026-11-16）。")
+    lines = [ln for ln in ALL if PROBE_ANCHOR not in ln]
+    lines.append(f"- [ ] 4.2 {PROBE_ANCHOR}：经人工裁决跳过（2026-11-16）。")
     change = _write(tmp_path, lines)
     assert check_proposal.check_guidance_coverage(change) == []
 
@@ -66,14 +67,12 @@ def test_repeated_anchor_still_covered(tmp_path: Path) -> None:
 
 def test_anchors_mirrored_in_config_yaml() -> None:
     # The gate reads anchors from config.yaml at runtime; assert it finds the
-    # eight expected ones in guidance order (no second hardcoded list to drift).
+    # expected ones in guidance order (no second hardcoded list to drift).
     assert check_proposal.guidance_anchors() == [
         "Plan/",
-        "三态时效",
         "旧名清零",
         "引用归位",
         "三轴",
-        "体检",
         "迟到追加",
         "check:outdated",
     ]

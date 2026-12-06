@@ -4,7 +4,7 @@
 # "I don't want to fix this yet" — those are real dead references and MUST be fixed.
 
 # external: third-party library internals quoted as design references, never in this repo
-io/touchstone.py # external: scikit-rf internal module cited as a design reference (touchstone-core spec)
+io/touchstone.py # external: scikit-rf internal module cited as a design reference
 skrf/io/touchstone.py # external: scikit-rf internal module path, lives in the skrf package not this repo
 skrf/network.py # external: scikit-rf internal module path, lives in the skrf package not this repo
 

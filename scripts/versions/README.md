@@ -8,20 +8,9 @@ holds the two tools that police those pins: an offline rule gate and a
 networked freshness report. Spec:
 [dependency-upgrade](../../openspec/specs/dependency-upgrade/spec.md).
 
-## Layout
-
-| Path                  | Role                                                                                                                                                                                                                                                                                                                                                              |
-| --------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `check_versions.py`   | Offline rule gate facade (four laws: rust-version, Python project, packageManager, CI python matrix coverage). Wired into `pnpm check:meta`                                                                                                                                                                                                                       |
-| `check_outdated.py`   | Networked freshness gate facade (manual / apply-end, never wired into CI): latest LTS/stable versions vs pins; exits non-zero while any LAG remains. Entry point: `pnpm check:outdated`                                                                                                                                                                           |
-| `lib/version.py`      | Version parsing/comparison: `parse_version` (zero-padded triple), `is_exact`, `is_exact_patch`, `is_major_only`, `is_outdated`                                                                                                                                                                                                                                    |
-| `lib/repository.py`   | Repo scanning & pin extraction: `ROOT`, `SKIP_DIRS` (single source), `find_files`, `find_python_versions`, `find_ci_workflows`, `workspace_members`, `rust_versions`, `toolchain_channel`, `ci_python_cells`, `find_package_managers`, `runtime_pins` (`.python-version`/`packageManager`/`rust-toolchain.toml`/CI `uses:` → prefixed peers), `is_python_project` |
-| `lib/rules.py`        | The four laws: `check_rust_version`, `check_python_projects`, `check_package_manager`, `check_ci_python_versions` (each returns error strings); plus `all_laws` / `summary`                                                                                                                                                                                       |
-| `lib/latest.py`       | Networked probes (only `check_outdated.py` consumes them): `fetch_json`, `run_cmd`, `first_line`, `latest_version`, `package_versions`, `refine_node_lts`, `find_uv_projects`, `action_refs`, `is_version_tag`                                                                                                                                                    |
-| `lib/restrictions.py` | Bad-version records (`restrictions.json`): `load_restrictions` (contract check, raises `RestrictionFormatError`), `is_restricted` (exact combo match), `pick_unrestricted` (highest candidate forming no recorded combo), `locked_versions` (ecosystem prefix → lockfile). Pure functions, no network                                                             |
-
 Facades only assemble inputs, select checks, and aggregate the exit code;
-judgement lives in `lib/`. Unit tests: `scripts/tests/versions/` (offline
+judgement lives in `lib/` — read the modules for their current roles. Unit
+tests: `scripts/tests/versions/` (offline
 fixtures plus swapped-out network/subprocess helpers — tests never reach the
 network; an autouse guard in `scripts/tests/conftest.py` enforces this;
 wired into `pnpm check:py`, which CI runs via `pnpm check`; discovery is
@@ -31,19 +20,11 @@ threshold defined only there; `check:py` carries no `--cov` flags).
 
 ## Exit codes
 
-- `check_versions.py`: 0 = all laws hold, 1 = violations (each printed as
-  `::error::` on stderr).
-- `check_outdated.py`: the command is a gate — it exits non-zero while any
-  LAG remains (SUMMARY > 0), so digesting LAGs is enforced rather than
-  conventional. SKIP vs FAILED layering still applies (spec「过期体检命令」):
-  an unreachable source retries once, then its lines print `SKIP <source>`,
-  and SKIP never counts toward SUMMARY — network luck cannot fail the run.
-  FAILED (non-zero exit, `FAILED:` names them) stays reserved for real
-  errors: a local probe command that cannot run (`WARN`), or
-  `restrictions.json` breaking its contract (the report aborts — a
-  misleading judgement baseline must never drive upgrades).
-  A trailing `SUMMARY: <N> LAG (<per-source>)` line totals every segment so
-  a truncated view cannot hide a whole segment.
+`check_versions.py`: 0 = all laws hold, 1 = violations (each printed as
+`::error::` on stderr). `check_outdated.py` is itself a gate: it exits
+non-zero while any LAG remains, SKIP (unreachable source) never counts, and
+FAILED is reserved for real errors — the full contract is the dependency-upgrade
+spec requirement「过期体检命令」and the script itself.
 
 ## Usage (from repo root)
 

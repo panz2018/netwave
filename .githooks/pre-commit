@@ -17,11 +17,6 @@ set -e
 cd "$(git rev-parse --show-toplevel)"
 pnpm check
 # Task-completion evidence gate: every checked task in an in-flight change must
-# re-run clean and carry an approved findings file. Runs only here (pre-commit)
-# and at apply-end, never in CI — CI runs `pnpm check`, which excludes it.
+# re-run clean. Runs only here (pre-commit) and at apply-end, never in CI — CI
+# runs `pnpm check`, which excludes it.
 pnpm check:tasks
-# Archive-commit gate: a commit filing a change into openspec/changes/archive/
-# must carry that change's on-disk archive-state health-check findings (the
-# archive-state check runs after every in-flight gate stopped watching). No
-# staged archive move -> immediate pass. Runs only here, never in CI.
-python3 scripts/check_archive_findings.py

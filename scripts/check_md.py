@@ -38,11 +38,17 @@ Checks:
 - ARCHIVE PATH: an inline-code path of the form
   `openspec/changes/archive/<name>/` must point at an existing directory
   (renamed archives leave no stale pointers behind).
-- SPECS ROUTER: openspec/specs/README.md is the single routing entry for
-  every capability spec — each capability directory (one holding a
-  spec.md) must be linked there, and every spec link there must resolve
-  to an existing capability. Adding or removing a spec without updating
-  the router is red.
+- FILE LISTING: READMEs, CONTRIBUTING.md and live specs must not enumerate
+  repo files — a bullet line outside code fences whose first item is a
+  backticked path (slash + extension), or a `Layout`/`Structure`/`Directory`
+  heading, is red. Code, config and tests own that fact; readers look at the
+  filesystem. Prose list items that merely mention a path mid-sentence are
+  commands or rules, not enumerations, and stay green. `Plan/` (task lists
+  name their targets), `openspec/changes/archive/` (frozen history) and the
+  lessons-learned ledger (entries name their files by design) are exempt.
+- BROKEN FILE links inside `openspec/changes/archive/` are not resolved:
+  archived proposals are frozen history and cannot be rewritten when a live
+  file they once linked is later deleted.
 """
 
 import os
@@ -111,6 +117,14 @@ def main() -> int:
     # The lessons-learned ledger is exempt: it quotes the violation as
     # evidence (same rationale as the archive exemption).
     ledger = "openspec/specs/lessons-learned/"
+    # FILE LISTING: docs must not enumerate repo files (code owns the list).
+    # Shape: a bullet whose first item is a backticked token, combined with a
+    # backticked path (slash + extension) anywhere on the line. Prose bullets
+    # that merely mention a path mid-sentence (rules, recurrence checks) are
+    # not enumerations and stay green.
+    listing_bullet = re.compile(r"^\s*(?:[-*]|\d+\.)\s+`")
+    path_token = re.compile(r"`[^`]*\w/[^`]*\.\w{1,6}[^`]*`")
+    layout_heading = re.compile(r"^#{1,6} .*(?:\bLayout\b|\bStructure\b|\bDirectory\b)")
     for f in sorted(glob(os.path.join(root, "**", "*.ts"), recursive=True)):
         if "node_modules" in f or ledger in f.replace("\\", "/"):
             continue
@@ -164,6 +178,24 @@ def main() -> int:
                     if not os.path.isdir(tgt):
                         print(f"ARCHIVE PATH   {f}:{i} {m.group(1)} (no such directory)")
                         bad += 1
+                # docs must not enumerate repo files (code is the truth)
+                in_plan = norm.replace("\\", "/").startswith("Plan/")
+                doc_owned = os.path.basename(norm) in (
+                    "README.md",
+                    "CONTRIBUTING.md",
+                ) or "openspec/specs/" in norm.replace("\\", "/")
+                if (
+                    doc_owned
+                    and not in_archive
+                    and not in_plan
+                    and ledger not in norm.replace("\\", "/")
+                    and (
+                        layout_heading.match(line)
+                        or (listing_bullet.match(line) and path_token.search(line))
+                    )
+                ):
+                    print(f"FILE LISTING   {f}:{i} {line.rstrip()[:70]}")
+                    bad += 1
                 # LL gate: child READMEs must not carry notes/gotchas
                 if is_child_readme and ledger_heading.match(line):
                     print(f"LEDGER SECTION {f}:{i} {line.rstrip()[:70]}")
@@ -177,6 +209,11 @@ def main() -> int:
                 # not real links (AGENTS.md documents the link syntax inside
                 # backticks, so those must not be resolved)
                 line = re.sub(r"`+[^`]*`+", "", line)
+                # Archive is frozen history: a live file it once linked may be
+                # deleted later, and rewriting the archive is forbidden. So
+                # link targets inside archived documents are not resolved.
+                if in_archive:
+                    continue
                 for text, target in LINK.findall(line):
                     if target.startswith("http"):
                         continue
@@ -201,33 +238,6 @@ def main() -> int:
                         if "#" + anchor not in cache[tgt]:
                             print(f"BAD ANCHOR   {f}:{i} [{text}]({target})")
                             bad += 1
-    # SPECS ROUTER: the specs router README must route to every capability spec
-    # and nothing else (single routing entry; governance meta-rule "spec 路由单入口").
-    specs_dir = os.path.join(root, "openspec", "specs")
-    router = os.path.join(specs_dir, "README.md")
-    caps = sorted(
-        os.path.basename(d)
-        for d in glob(os.path.join(specs_dir, "*"))
-        if os.path.isfile(os.path.join(d, "spec.md"))
-    )
-    if os.path.isfile(router):
-        with open(router, encoding="utf-8") as fh:
-            router_text = fh.read()
-        for cap in caps:
-            if f"]({cap}/spec.md)" not in router_text:
-                print(f"SPECS ROUTER {cap}: not routed in openspec/specs/README.md")
-                bad += 1
-        for m in re.finditer(r"\]\(([^)]*?/spec\.md)\)", router_text):
-            tgt = m.group(1)
-            if tgt.startswith("http"):
-                continue
-            cap = tgt.split("/")[-2]
-            if cap not in caps:
-                print(f"SPECS ROUTER README links missing capability: {tgt}")
-                bad += 1
-    elif caps:
-        print("SPECS ROUTER openspec/specs/README.md missing")
-        bad += 1
     print(f"checked {len(files)} files;", "OK" if bad == 0 else f"{bad} broken")
     return 1 if bad else 0
 

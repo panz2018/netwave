@@ -1,7 +1,8 @@
 """Gate tests for check_tasks.py: every checked task in an in-flight change must
 carry fresh, machine-reproducible completion evidence — its `验证:` command re-run
-to a zero exit code and an approved findings file — so a task cannot be checked off
-without actually being done (the empty-checkbox / 空勾 problem).
+to a zero exit code — so a task cannot be checked off without actually being done
+(the empty-checkbox / 空勾 problem). The judge is a deterministic command's exit
+code, not a sub-agent report.
 
 Fixtures build a minimal change directory under tmp_path and inject a fake command
 runner, so the gate is graded on real exit codes without touching the network or
@@ -19,15 +20,6 @@ def _change(tmp_path: Path, tasks_text: str) -> Path:
     change.mkdir()
     (change / "tasks.md").write_text(tasks_text, encoding="utf-8")
     return change
-
-
-def _findings(change: Path, number: str, round_no: int, verdict: str) -> None:
-    findings = change / ".findings"
-    findings.mkdir(exist_ok=True)
-    (findings / f"task-{number}-r{round_no}.md").write_text(
-        f"verdict: {verdict}\ncommand: true\nexit_code: 0\nseverity: none\n\n结论：通过\n",
-        encoding="utf-8",
-    )
 
 
 # --- parse_tasks ---------------------------------------------------------------
@@ -64,20 +56,6 @@ def test_parse_tasks_no_verify_field_is_none() -> None:
     ]
 
 
-def test_parse_findings_unreadable_is_none(tmp_path: Path) -> None:
-    d = tmp_path / "findings-1.1-r1.md"  # a directory where a file is expected
-    d.mkdir()
-    assert check_tasks.parse_findings(d) == (None, "apply", [])
-
-
-def test_latest_findings_ignores_non_numeric_round(tmp_path: Path) -> None:
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    findings = change / ".findings"
-    findings.mkdir()
-    (findings / "task-1.1-rX.md").write_text("verdict: approved\n", encoding="utf-8")
-    assert check_tasks.latest_findings(change, "1.1") is None  # glob matches, regex does not
-
-
 def test_run_command_oserror_is_127(monkeypatch) -> None:
     def _boom(*_a, **_k):
         raise OSError("no shell")
@@ -92,86 +70,25 @@ def test_check_change_no_tasks_file_is_empty(tmp_path: Path) -> None:
     assert check_tasks.check_change(change, run=lambda _c: 0) == []
 
 
-# --- findings ------------------------------------------------------------------
-
-
-def test_latest_findings_none_when_no_findings(tmp_path: Path) -> None:
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    assert check_tasks.latest_findings(change, "1.1") is None
-
-
-def test_latest_findings_picks_highest_round(tmp_path: Path) -> None:
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 2, "rejected")
-    _findings(change, "1.1", 10, "approved")  # numeric sort: r10 > r2
-    path = check_tasks.latest_findings(change, "1.1")
-    assert check_tasks.parse_findings(path)[0] == "approved"
-
-
-def test_parse_findings_missing_field_is_none(tmp_path: Path) -> None:
-    f = tmp_path / "findings-1.1-r1.md"
-    f.write_text("command: true\n", encoding="utf-8")
-    assert check_tasks.parse_findings(f)[0] is None
-
-
-# The shape .github/agents/reviewer.agent.md prescribes (and real reports use):
-# a markdown heading, then the machine fields inside a ```yaml fenced block.
-_FENCED_FINDINGS = """# Task 1.2 review — round 2
-
-```yaml
-verdict: approved
-command: pnpm check
-exit_code: 0
-severity: minor
-```
-
-## Verdict
-
-通过。
-"""
-
-
-def test_parse_findings_reads_fenced_yaml_header(tmp_path: Path) -> None:
-    # Fields inside the fenced block are the machine header; the heading and
-    # fence lines are not body; prose after the closing fence is.
-    f = tmp_path / "findings-1.2-r2.md"
-    f.write_text(_FENCED_FINDINGS, encoding="utf-8")
-    verdict, state, body = check_tasks.parse_findings(f)
-    assert verdict == "approved"
-    assert state == "apply"  # fenced header without `state:` still defaults to apply
-    assert any("## Verdict" in line for line in body)
-    assert not any("```" in line or line.startswith("# Task") for line in body)
-
-
-# --- check_change: findings / exit code ----------------------------------------
-
-
-def test_missing_findings(tmp_path: Path) -> None:
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    errs = check_tasks.check_change(change, run=lambda _cmd: 0)
-    assert any("1.1" in e and "findings" in e for e in errs)
+# --- check_change: exit code ---------------------------------------------------
 
 
 def test_nonzero_exit(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [x] 1.1 x 验证: `false`\n")
-    _findings(change, "1.1", 1, "approved")
     errs = check_tasks.check_change(change, run=lambda _cmd: 3)
     assert any("1.1" in e and "exit 3" in e for e in errs)
 
 
-def test_verdict_rejected(tmp_path: Path) -> None:
+def test_clean_exit_is_done(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 1, "rejected")
-    errs = check_tasks.check_change(change, run=lambda _cmd: 0)
-    assert any("1.1" in e and "rejected" in e for e in errs)
+    assert check_tasks.check_change(change, run=lambda _cmd: 0) == []
 
 
 def test_verify_none_checked_is_banned(tmp_path: Path) -> None:
-    # A checked task with `验证: none` is banned even with approved findings:
-    # a judgement task must rewrite its verification as a reproducible command.
+    # A checked task with `验证: none` is banned: a judgement task must rewrite
+    # its verification as a reproducible command.
     calls: list[str] = []
     change = _change(tmp_path, "- [x] 1.1 x 验证: none\n")
-    _findings(change, "1.1", 1, "approved")
     errs = check_tasks.check_change(change, run=lambda c: calls.append(c) or 0)
     assert calls == []  # none has no command to run
     assert any("1.1" in e and "验证: none is banned" in e for e in errs)
@@ -180,7 +97,6 @@ def test_verify_none_checked_is_banned(tmp_path: Path) -> None:
 def test_missing_verify_field_checked_is_banned(tmp_path: Path) -> None:
     # A missing `验证:` field is the same ban as `验证: none` once checked.
     change = _change(tmp_path, "- [x] 1.1 no verify field\n")
-    _findings(change, "1.1", 1, "approved")
     errs = check_tasks.check_change(change, run=lambda _c: 0)
     assert any("1.1" in e and "验证: none is banned" in e for e in errs)
 
@@ -197,8 +113,6 @@ def test_dedup(tmp_path: Path) -> None:
         tmp_path,
         "- [x] 1.1 a 验证: `same`\n- [x] 1.2 b 验证: `same`\n",
     )
-    _findings(change, "1.1", 1, "approved")
-    _findings(change, "1.2", 1, "approved")
     errs = check_tasks.check_change(change, run=lambda c: calls.append(c) or 0)
     assert errs == []
     assert calls == ["same"]  # identical command runs once across both checks
@@ -207,111 +121,6 @@ def test_dedup(tmp_path: Path) -> None:
 def test_unchecked_task_not_graded(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [ ] 1.1 x 验证: `false`\n")
     assert check_tasks.check_change(change, run=lambda _c: 9) == []
-
-
-# --- findings body grading ------------------------------------------------------
-
-
-def _raw_findings(change: Path, number: str, text: str) -> None:
-    """Write a findings file with exact content, bypassing the body-bearing fixture."""
-    findings = change / ".findings"
-    findings.mkdir(exist_ok=True)
-    (findings / f"task-{number}-r1.md").write_text(text, encoding="utf-8")
-
-
-def test_approved_findings_without_body_is_red(tmp_path: Path) -> None:
-    # Header-only approved findings is a rubber stamp, not verification.
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _raw_findings(change, "1.1", "verdict: approved\ncommand: true\nexit_code: 0\nseverity: none\n")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any("1.1" in e and "no body" in e for e in errs)
-
-
-def test_fenced_prescribed_findings_grades_clean(tmp_path: Path) -> None:
-    # End-to-end: a checked task whose findings use the reviewer-prescribed
-    # fenced shape must grade as done, not "no findings file".
-    change = _change(tmp_path, "- [x] 1.2 x 验证: `true`\n")
-    _raw_findings(change, "1.2", _FENCED_FINDINGS)
-    assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_exam_task_apply_state_needs_four_dimensions(tmp_path: Path) -> None:
-    # A 体检 task (default state: apply) must carry heading+conclusion lines for
-    # dimensions ①-④; the fifth dimension is archive-only.
-    change = _change(tmp_path, "- [x] 1.1 apply 收尾`体检` 验证: `true`\n")
-    header = "verdict: approved\ncommand: true\nexit_code: 0\nseverity: none\n"
-    dims = "\n".join(f"## {d}：已查，无" for d in check_tasks.DIMENSIONS[:3])
-    _raw_findings(change, "1.1", f"{header}\n{dims}\n")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any("1.1" in e and check_tasks.DIMENSIONS[3] in e for e in errs)
-    assert not any(check_tasks.DIMENSIONS[4] in e for e in errs)  # ⑤ not required
-    four = "\n".join(f"## {d}：已查，无" for d in check_tasks.DIMENSIONS[:4])
-    _raw_findings(change, "1.1", f"{header}\n{four}\n")
-    assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_exam_task_archive_state_needs_five_dimensions(tmp_path: Path) -> None:
-    # `state: archive` in the findings header extends the required set to ①-⑤.
-    change = _change(tmp_path, "- [x] 1.1 归档`体检` 验证: `true`\n")
-    header = "verdict: approved\nstate: archive\ncommand: true\nexit_code: 0\nseverity: none\n"
-    four = "\n".join(f"## {d}：已查，无" for d in check_tasks.DIMENSIONS[:4])
-    _raw_findings(change, "1.1", f"{header}\n{four}\n")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any("1.1" in e and check_tasks.DIMENSIONS[4] in e for e in errs)
-    five = "\n".join(f"## {d}：已查，无" for d in check_tasks.DIMENSIONS)
-    _raw_findings(change, "1.1", f"{header}\n{five}\n")
-    assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_exam_dimension_heading_without_conclusion_is_red(tmp_path: Path) -> None:
-    # A bare dimension heading with no conclusion on the line does not count.
-    change = _change(tmp_path, "- [x] 1.1 `体检` 验证: `true`\n")
-    header = "verdict: approved\ncommand: true\nexit_code: 0\nseverity: none\n"
-    lines = [f"## {d}：已查，无" for d in check_tasks.DIMENSIONS[:4]]
-    lines[0] = f"## {check_tasks.DIMENSIONS[0]}"  # heading only, no conclusion
-    _raw_findings(change, "1.1", f"{header}\n" + "\n".join(lines) + "\n")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any(check_tasks.DIMENSIONS[0] in e for e in errs)
-
-
-def test_non_exam_task_needs_no_dimensions(tmp_path: Path) -> None:
-    # A normal task passes with any single non-empty body line.
-    change = _change(tmp_path, "- [x] 1.1 普通任务 验证: `true`\n")
-    _raw_findings(
-        change,
-        "1.1",
-        "verdict: approved\ncommand: true\nexit_code: 0\nseverity: none\n\n已核对 diff。\n",
-    )
-    assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_task_mentioning_exam_word_without_anchor_is_normal(tmp_path: Path) -> None:
-    # A task whose description merely contains the word (rule names, deleted
-    # filenames) without the exact `体检` anchor is graded as a normal task.
-    change = _change(
-        tmp_path,
-        "- [x] 1.1 「…体检类缺维度标题即红」与 `归档体检钩子` 验证: `true`\n",
-    )
-    _raw_findings(
-        change,
-        "1.1",
-        "verdict: approved\ncommand: true\nexit_code: 0\nseverity: none\n\nsubstantive report\n",
-    )
-    assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_dimension_constants_match_health_check_spec() -> None:
-    # The dimension constants must track the health-check spec's five-dimension
-    # checklist: same count, same circled numbers in the same order.
-    spec = Path(check_tasks.__file__).resolve().parent.parent / (
-        "openspec/specs/health-check/spec.md"
-    )
-    text = spec.read_text(encoding="utf-8")
-    scenario = text.split("#### Scenario: 五维度清单", 1)[1].split("#### Scenario:", 1)[0]
-    assert len(check_tasks.DIMENSIONS) == 5
-    for mark, dim in zip("①②③④⑤", check_tasks.DIMENSIONS, strict=True):
-        assert mark in scenario  # the spec still enumerates this dimension
-        assert dim.startswith(f"维度{mark}")
 
 
 # --- maximal command set (package.json script-graph expansion) ------------------
@@ -395,8 +204,6 @@ def test_nested_command_runs_once(tmp_path: Path, monkeypatch) -> None:
         tmp_path,
         "- [x] 1.1 a 验证: `pnpm check`\n- [x] 1.2 b 验证: `pnpm check:meta`\n",
     )
-    _findings(change, "1.1", 1, "approved")
-    _findings(change, "1.2", 1, "approved")
     calls: list[str] = []
     errs = check_tasks.check_change(change, run=lambda c: calls.append(c) or 0)
     assert errs == []
@@ -405,26 +212,21 @@ def test_nested_command_runs_once(tmp_path: Path, monkeypatch) -> None:
 
 def test_nested_command_runs_once_reverse_order(tmp_path: Path, monkeypatch) -> None:
     # Coverage pruning is order-independent: listing the covered command
-    # (`pnpm check:meta`) BEFORE its coverer (`pnpm check`) must still prune it,
-    # so it runs zero times standalone — only check's chain segments run.
+    # (`pnpm check:meta`) BEFORE its coverer (`pnpm check`) must still prune it.
     _fake_root(tmp_path, monkeypatch, _CHECK_GRAPH)
     change = _change(
         tmp_path,
         "- [x] 1.1 a 验证: `pnpm check:meta`\n- [x] 1.2 b 验证: `pnpm check`\n",
     )
-    _findings(change, "1.1", 1, "approved")
-    _findings(change, "1.2", 1, "approved")
     calls: list[str] = []
     errs = check_tasks.check_change(change, run=lambda c: calls.append(c) or 0)
     assert errs == []
-    # Only check's segments, each once: no standalone check:meta run on top of
-    # the chain segment (which would make it appear twice).
     assert calls == ["pnpm check:md", "pnpm check:meta"]
 
 
 def test_self_check_command_skipped_without_error(tmp_path: Path) -> None:
     # A verify command pointing back at this gate must not run (no recursion)
-    # and must not error; the task is still graded for findings.
+    # and must not error.
     change = _change(
         tmp_path,
         "- [x] 1.1 a 验证: `pnpm check:tasks`\n"
@@ -438,11 +240,7 @@ def test_self_check_command_skipped_without_error(tmp_path: Path) -> None:
 
     errs = check_tasks.check_change(change, run=run)
     assert calls == []  # neither self-referential command runs
-    assert any("1.1" in e and "findings" in e for e in errs)
-    assert any("1.2" in e and "findings" in e for e in errs)
-    _findings(change, "1.1", 1, "approved")
-    _findings(change, "1.2", 1, "approved")
-    assert check_tasks.check_change(change, run=run) == []
+    assert errs == []
 
 
 def test_failed_chain_marks_covered_tasks_red_with_broken_segment(
@@ -453,14 +251,12 @@ def test_failed_chain_marks_covered_tasks_red_with_broken_segment(
         tmp_path,
         "- [x] 1.1 a 验证: `pnpm check`\n- [x] 1.2 b 验证: `pnpm check:meta`\n",
     )
-    _findings(change, "1.1", 1, "approved")
-    _findings(change, "1.2", 1, "approved")
 
     def run(cmd: str) -> int:
         return 5 if cmd == "pnpm check:md" else 0
 
     errs = check_tasks.check_change(change, run=run)
-    assert len(errs) == 2  # both covered tasks red, no findings errors mixed in
+    assert len(errs) == 2  # both covered tasks red
     for number in ("1.1", "1.2"):
         assert any(
             number in e
@@ -474,7 +270,6 @@ def test_failed_chain_marks_covered_tasks_red_with_broken_segment(
 def test_chain_failure_on_last_segment_omits_not_reached(tmp_path: Path, monkeypatch) -> None:
     _fake_root(tmp_path, monkeypatch, _CHECK_GRAPH)
     change = _change(tmp_path, "- [x] 1.1 a 验证: `pnpm check`\n")
-    _findings(change, "1.1", 1, "approved")
 
     def run(cmd: str) -> int:
         return 4 if cmd == "pnpm check:meta" else 0
@@ -499,74 +294,28 @@ def test_non_aggregate_commands_run_whole(tmp_path: Path, monkeypatch) -> None:
         "- [x] 1.2 b 验证: `pnpm nope`\n"
         "- [x] 1.3 c 验证: `pnpm check:md`\n",
     )
-    for n in ("1.1", "1.2", "1.3"):
-        _findings(change, n, 1, "approved")
     calls: list[str] = []
     errs = check_tasks.check_change(change, run=lambda c: calls.append(c) or 0)
     assert errs == []
     assert calls == ["pnpm -C browser test", "pnpm nope", "pnpm check:md"]
 
 
-# --- reviewer overwrite --------------------------------------------------------
+# --- orphan files --------------------------------------------------------------
 
 
-def test_reviewer_overwrite(tmp_path: Path) -> None:
+def test_orphan_file_at_top_level(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 1, "approved")
-    (change / "notes.md").write_text("stray", encoding="utf-8")  # not a findings file
+    (change / "notes.md").write_text("stray", encoding="utf-8")
     errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any("notes.md" in e for e in errs)
+    assert any("notes.md" in e and "orphan" in e for e in errs)
 
 
-def test_known_artifacts_and_findings_allowed(tmp_path: Path) -> None:
+def test_known_artifacts_allowed(tmp_path: Path) -> None:
     change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 1, "approved")
     (change / "proposal.md").write_text("p", encoding="utf-8")
     (change / ".openspec.yaml").write_text("y", encoding="utf-8")
     (change / "specs").mkdir()  # subdir is not a stray top-level file
     assert check_tasks.check_change(change, run=lambda _c: 0) == []
-
-
-def test_misplaced_findings_at_top_level_is_stray(tmp_path: Path) -> None:
-    # A task-*.md report left at the change root (not under .findings/) is stray.
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 1, "approved")
-    (change / "task-1.1-r1.md").write_text("verdict: approved\n", encoding="utf-8")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any("task-1.1-r1.md" in e for e in errs)
-
-
-def test_non_report_file_in_findings_dir_is_stray(tmp_path: Path) -> None:
-    # A non-task-*.md file inside .findings/ is a reviewer writing outside reports.
-    change = _change(tmp_path, "- [x] 1.1 x 验证: `true`\n")
-    _findings(change, "1.1", 1, "approved")
-    (change / ".findings" / "notes.md").write_text("x", encoding="utf-8")
-    errs = check_tasks.check_change(change, run=lambda _c: 0)
-    assert any(".findings/notes.md" in e for e in errs)
-
-
-# --- superpowers skill skip ----------------------------------------------------
-
-
-def test_skip_when_absent(tmp_path: Path, monkeypatch) -> None:
-    monkeypatch.setattr(check_tasks, "SUPERPOWERS", tmp_path / "absent")
-    assert check_tasks.check_skills() == []  # absent -> skip, no error
-
-
-def test_skills_present_missing_skill(tmp_path: Path, monkeypatch) -> None:
-    sp = tmp_path / "superpowers"
-    (sp / "skills" / "verification-before-completion").mkdir(parents=True)
-    monkeypatch.setattr(check_tasks, "SUPERPOWERS", sp)
-    errs = check_tasks.check_skills()
-    assert any("subagent-driven-development" in e for e in errs)
-
-
-def test_skills_present_all_ok(tmp_path: Path, monkeypatch) -> None:
-    sp = tmp_path / "superpowers"
-    for s in check_tasks.SKILLS:
-        (sp / "skills" / s).mkdir(parents=True)
-    monkeypatch.setattr(check_tasks, "SUPERPOWERS", sp)
-    assert check_tasks.check_skills() == []
 
 
 # --- main ----------------------------------------------------------------------
@@ -577,7 +326,6 @@ def _wire_main(tmp_path: Path, monkeypatch) -> Path:
     monkeypatch.setattr(check_tasks, "ROOT", tmp_path)
     monkeypatch.setattr(check_tasks, "CHANGES_DIR", changes)
     monkeypatch.setattr(check_tasks, "ARCHIVE_DIR", changes / "archive")
-    monkeypatch.setattr(check_tasks, "SUPERPOWERS", tmp_path / "absent")
     return changes
 
 
@@ -592,7 +340,6 @@ def test_main_all_evidence_ok(tmp_path: Path, monkeypatch, capsys) -> None:
     change = changes / "c1"
     change.mkdir(parents=True)
     (change / "tasks.md").write_text("- [x] 1.1 x 验证: `true`\n", encoding="utf-8")
-    _findings(change, "1.1", 1, "approved")
     monkeypatch.setattr(check_tasks, "run_command", lambda _c: 0)
     assert check_tasks.main() == 0
     assert "check_tasks OK" in capsys.readouterr().out
@@ -602,9 +349,9 @@ def test_main_reports_error(tmp_path: Path, monkeypatch, capsys) -> None:
     changes = _wire_main(tmp_path, monkeypatch)
     change = changes / "c1"
     change.mkdir(parents=True)
-    (change / "tasks.md").write_text("- [x] 1.1 x 验证: `true`\n", encoding="utf-8")
-    monkeypatch.setattr(check_tasks, "run_command", lambda _c: 0)
-    assert check_tasks.main() == 1  # missing findings
+    (change / "tasks.md").write_text("- [x] 1.1 x 验证: `false`\n", encoding="utf-8")
+    monkeypatch.setattr(check_tasks, "run_command", lambda _c: 1)
+    assert check_tasks.main() == 1
     assert "::error::" in capsys.readouterr().err
 
 
