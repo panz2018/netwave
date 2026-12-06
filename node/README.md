@@ -12,26 +12,6 @@ values (governance spec rule: bindings only move memory; see
 The napi core runs in-process, so the node shell exposes `_`-prefixed sync compute
 (the browser shell does not — its wasm lives only in the worker).
 
-## Layout
-
-- `Cargo.toml` / `build.rs` / `src/lib.rs` — the napi crate (`netwave-node`, lib
-  `netwave_node`); `build.rs` drives the napi build
-- `src/index.node.ts` — the node shell (the single source of the public contract
-  for the node end); tests run against `src/` (coverage measured there)
-- `tsdown.config.ts` — bundles `src/index.node.ts` into `dist/` (ESM + CJS + dts);
-  the napi generated glue stays external (never bundled)
-- `dist/` — build output: the shell, the napi JS/dts glue, and the `.node` addon
-- `scripts/postbuild.mjs` — finalizer run at the end of both build chains: rewrites
-  `"../dist/` → `"./` inside the node dist output so each end is self-contained
-  (symmetric with `browser/scripts/publish_shell.mjs`)
-- `scripts/dump.mjs` — node-end cross-binding dump (writes `<dir>/node/*`)
-- `scripts/test.sh` — the node test entry: toolchain probes, profraw drain, native
-  rust coverage chain (single process), node typecheck
-- `test/` — vitest suite (node end); the config globs `test/**`, so new tests just
-  drop in. `public-api.test.ts` asserts the shell's source hygiene (no `export *`,
-  public names exported)
-- `vitest.config.ts` — the node config, with 100% coverage thresholds
-
 ## Commands (run from the repo root)
 
 | Command                      | What it does                                                                                                                  |

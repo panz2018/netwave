@@ -23,11 +23,10 @@
 
 ### Requirement: 发布元数据 license 字段一致
 
-`core/Cargo.toml`、`python/Cargo.toml`、`browser/Cargo.toml`、
-`node/Cargo.toml`、`browser/package.json`、`node/package.json`、
-`typescript/package.json`、`python/pyproject.toml` 的 license 字段 MUST 全部为
-`MIT OR Apache-2.0`，与根声明一致。门禁 MUST 由 `scripts/check_license.py` 校验并入
-`pnpm check`，不一致即红。
+全部发布元数据文件（各端 `Cargo.toml`、`package.json` 与 `python/pyproject.toml`）
+的 license 字段 MUST 全部为 `MIT OR Apache-2.0`，与根声明一致。被检文件清单
+以 `scripts/check_license.py` 为唯一真相源，本 spec 不重述。门禁 MUST 由
+`scripts/check_license.py` 校验并入 `pnpm check`，不一致即红。
 
 #### Scenario: 元数据漂移即门禁红
 
@@ -75,13 +74,8 @@ API 设计、规范格式）MUST NOT 出现在 notices 中——notices 只登�
 ### Requirement: 参考源登记表以 URL 寻址
 
 第三方参考源登记表 MUST 存于 lessons-learned 账本（docs 分片），每条含
-权威 URL（GitHub/DOI/官方 PDF），MUST NOT 记录本地绝对路径。当前登记：
-scikit-rf BSD-3-Clause（<https://github.com/scikit-rf/scikit-rf>）、
-SignalIntegrity GPL-3.0-or-later
-（<https://github.com/Nubis-Communications/SignalIntegrity>）、Touchstone
-spec v2.1（<https://ibis.org/touchstone_ver2.1/touchstone_ver2_1.pdf>）、
-《S-Parameters for Signal Integrity》CUP 全版权
-（<https://doi.org/10.1017/9781108784863>）。
+权威 URL（GitHub/DOI/官方 PDF），MUST NOT 记录本地绝对路径。登记内容
+以账本本身为唯一真相源，本 spec 不重述条目清单。
 
 #### Scenario: 换机器登记表仍有效
 

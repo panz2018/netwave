@@ -1,16 +1,10 @@
 # Contributing to netwave
 
-Thin gatehouse of the AI-required zone: repository layout, gate command
+Thin gatehouse of the AI-required zone: gate command
 cheatsheet, machine-bound reference mirrors. Commands a human may type by
 hand are collected in Quick start. Workflow bodies live in the governance
 spec; environment gotchas and implementation lessons live in the
 [lessons-learned ledger](openspec/specs/lessons-learned/INDEX.md).
-
-## Repository layout
-
-The repository directory structure is defined by the
-[workspace-layout spec](openspec/specs/workspace-layout/spec.md) — the single
-source of truth for which subprojects exist and how they depend on each other.
 
 ## Quality gates
 
@@ -22,23 +16,12 @@ source of truth for which subprojects exist and how they depend on each other.
   script on `pnpm install` (sets `core.hooksPath`). It only blocks — never
   auto-fixes. `git commit -n` bypasses it, but the CI lint job runs the same
   `pnpm check` and still fails a broken tree.
-- **Coverage floor**: thresholds are defined in the ci-matrix and
-  project-governance specs (iron rule 7). Core rust is measured by
-  `cargo llvm-cov -p netwave` on every native platform; the python and
-  native rust glue lines are measured inside their language jobs via
-  `cargo llvm-cov show-env` + pytest/vitest + `report` (external-driver
-  collection). Each report is graded independently by
-  `scripts/coverage_gate.py`. The rust chain is carried by
-  `scripts/run/test_rs.sh`, the python chain by `python/scripts/test.sh`, and the
-  node chain (native glue coverage + typecheck) by `node/scripts/test.sh` (local
-  `pnpm test:rs` / `pnpm test:py` / `pnpm test:node` and the matching CI job call
-  the same file). The publish shell's structure QC lives in its own package
-  (`pnpm -C typescript test`).
-- **Cross-binding compare**: `pnpm test:cross` dumps all four ends into
-  `oracle/tmp/` and `oracle/compare_cross.py` verifies them (native ends
-  bit-exact, wasm within manifest tolerance, plus an anti-tautology
-  tamper self-check); contract in the oracle-harness and
-  zero-copy-roundtrip specs.
+- **Coverage floor**: the 100% contract is governance iron rule 7; each
+  language's coverage chain and its grading are owned by the test entry
+  scripts and `scripts/coverage_gate.py` — read those, not this file.
+- **Cross-binding compare**: `pnpm test:cross` dumps all four ends and
+  compares them (native ends bit-exact, wasm within manifest tolerance);
+  the compare script owns the contract details.
 - **Markdown**: editing any `.md` requires `pnpm check:md` to pass
   (markdownlint + prettier + link/anchor validation) before the change is
   considered done.

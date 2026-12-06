@@ -10,11 +10,9 @@
 
 ### Requirement: 铁律一 数据布局是契约
 
-核心数据 MUST 永远是 `(nfreq, nports, nports)` 交错复数扁平 f64
-（complex128，`[re, im, re, im, ...]`），与 scikit-rf `Network.s` 的内存
-布局逐字节相同；对 skrf/numpy 的零拷贝即同一块内存的 reinterpret，无需
-转换、无 strided 拷贝。绑定层 MUST NOT 逐元素搬运复数对象。钉死此顺序的
-理由与代价分析属实现决策，只存账本 `LL-072`，本 spec 不重述。
+核心数据的内存布局 MUST 与 scikit-rf `Network.s` 逐字节相同，对 skrf/numpy
+的零拷贝即同一块内存的 reinterpret；绑定层 MUST NOT 逐元素搬运复数对象。
+布局的具体形状与字节序以 core 实现为唯一真相源，本 spec 不重述。
 
 #### Scenario: 布局逐字节一致
 
@@ -47,12 +45,11 @@ Touchstone 解析）MUST 先有一条会失败的测试（red），看到 red �
 
 ### Requirement: 铁律三 容差集中在 manifest，精度分层是契约
 
-跨端阅卷的数值容差 MUST 只在 `oracle/manifest.json` 定义（`core_tol` 键），
-阅卷源码 MUST NOT 出现字面量容差。core 内部 unit/property 测试容差为测试
-自述常量（`const`），与 oracle 零依赖——容差集中治理的边界是跨端阅卷层，
-不含 core 自校验层。放宽任何容差 MUST 在 manifest 注明原因。精度分层
-（bit 级适用范围、跨平台相对容差、写出读回 bit 级）与默认量级属阅卷机制，
-唯一正文见 `oracle-harness` spec「精度分层」，本 spec 不重述。
+跨端阅卷的数值容差 MUST 只在 `oracle/manifest.json` 定义，阅卷源码 MUST NOT
+出现字面量容差。core 内部 unit/property 测试容差为测试自述常量（`const`），
+与 oracle 零依赖——容差集中治理的边界是跨端阅卷层，不含 core 自校验层。
+放宽任何容差 MUST 在 manifest 注明原因。容差的具体分层与量级以
+`oracle/manifest.json` 为唯一真相源，本 spec 不重述。
 
 #### Scenario: 测试代码无字面量容差
 
@@ -80,8 +77,7 @@ oracle uv 环境、CI golden job）当前未落地，属独立里程碑另立 ch
 只活在 gitignore 的 `oracle/tmp/golden/`（阅后即焚）。skrf 版本 MUST 由 oracle
 的 uv lock 钉死（lock 文件路径以承载它的设计文档为唯一真相源，本 spec 不复制
 路径），升级 = 显式改 lock 的 PR。常驻文档 MUST NOT 把未落地的机制写成已交付
-事实。CI 侧 job 编排与落地时序属 CI 机制，唯一正文见 `ci-matrix` spec
-「主 CI 零 Python 运行时依赖」与 `oracle-harness` spec，本 spec 不重述。
+事实。
 
 #### Scenario: 主 CI 无 skrf
 
@@ -116,12 +112,12 @@ oracle uv 环境、CI golden job）当前未落地，属独立里程碑另立 ch
 ### Requirement: 铁律六 大文件性能底线
 
 原生端（Python/Node）解析 50MB s4p MUST < 100ms；浏览器 wasm 单线程回退
-场景待 wasm 性能定标实测定标后回写本 spec。基准回归阈值与 CI job 编排属
-CI 机制，唯一正文见 `ci-matrix` spec「criterion 基准进 CI」，本 spec 不重述。
+场景待 wasm 性能定标实测定标后回写本 spec。基准回归阈值与 CI job 编排以
+CI 配置与 `scripts/bench_gate.py` 为唯一真相源，本 spec 不重述。
 
 #### Scenario: 基准回归即红
 
-- **WHEN** criterion 结果相对基线劣化超过 `ci-matrix` 规定的阈值
+- **WHEN** criterion 结果相对基线劣化超过 CI 基准闸门规定的阈值
 - **THEN** bench job 失败（`scripts/bench_gate.py`）
 
 ### Requirement: 铁律七 覆盖率 100% 硬约束
@@ -132,8 +128,8 @@ MUST NOT 整文件/整目录批量豁免。100% 是下限不是目标：数值�
 golden/property/cross-binding 三层负责。覆盖率 MUST 按 crate/包归属各自度量，
 MUST NOT 用 `llvm-cov report` 默认路径做 100% 闸门，也 MUST NOT 用
 `--workspace` 把绑定 crate 的 core 副本并入 core 度量。结构性不可达代码的
-类别、各语言豁免标记语法、闸门命令与工具合并语义属工具机制，唯一正文见
-`ci-matrix` spec「覆盖率门槛生效」与账本 `LL-020`/`LL-057`，本 spec 不重述。
+类别、各语言豁免标记语法、闸门命令与工具合并语义以覆盖率配置与账本为
+唯一真相源，本 spec 不重述。
 
 #### Scenario: 未测代码即红
 
@@ -164,11 +160,8 @@ MUST NOT 持有任何数据副本。任一时刻每份数据 MUST 只有唯一�
 跨线程移动 MUST 经显式 transfer，MUST NOT 存在隐式复制路径。worker MUST 常驻
 至页面关闭，不做按需起停，且为**模块级单例**：同一页面内无论 import 多少次
 库入口、创建多少库实例（句柄）， MUST 共用同一 worker。数值容差不因本铁律
-改变，仍引用 manifest `core_tol`（铁律三）。transfer 零拷贝机制、元数据搭
-结果便车、输入不消耗等实现契约的唯一正文见 `zero-copy-roundtrip` spec
-「异步与 Worker 边界契约」；跨 realm 内存生命周期（registry 驱动释放、
-共享不误删、显式 `drop()` 逃生口、node napi finalizer）见 `memory-lifecycle`
-spec。本 spec 不重述。
+改变，仍引用 manifest `core_tol`（铁律三）。transfer 零拷贝机制与跨 realm
+内存生命周期的实现契约以代码与测试为唯一真相源，本 spec 不重述。
 
 #### Scenario: 主线程无 wasm
 
@@ -202,9 +195,8 @@ spec。本 spec 不重述。
 `ClassName(摘要)`（如 `Frequency(1.0-5.0 GHz, 3 pts)`），各端 MUST 使用同一
 字符串内容。入口按语言原生协议命名，MUST NOT 自造跨语言同名方法（Python 不
 写 `toString()`，JS 不写 `__str__`）。跨端统一惯用法 `await x.toString()`
-MUST 在 node 与浏览器同时成立。逐语言入口形态、长度协议与协议保留名清单属
-API 面细节，唯一正文见 `api-contract` spec「跨端显示串与协议保留名」，
-本 spec 不重述。
+MUST 在 node 与浏览器同时成立。逐语言入口形态、长度协议与协议保留名清单
+以各端代码为唯一真相源，本 spec 不重述。
 
 #### Scenario: print 自动触发
 
@@ -329,15 +321,15 @@ MUST NOT 为提升覆盖率指标而在热路径增加计算、拷贝、重排�
 
 ### Requirement: 铁律十五 构造入口用 fromX 工厂，公开面禁裸构造器
 
-四端用户面全部类的构造入口 MUST 是 `fromX` 静态工厂（名单见下方指针），
+四端用户面全部类的构造入口 MUST 是 `fromX` 静态工厂，
 且在 core/Python/node/浏览器四端 MUST 公开可达且同名（机械映射豁免沿用
 铁律十）。裸 `new`/构造器 MUST NOT 出现在任何端公开面：Rust core MUST NOT
 有 `pub fn new`，Python MUST NOT 有 `#[new]`，node MUST NOT 有
 `#[napi(constructor)]`，浏览器壳 MUST NOT 有公开 `constructor`。
 浏览器壳内部 `private constructor(handle)` 是壳持 handle 的传输细节、非构造入口，
 不受本铁律管辖。管辖范围 = 四端用户面全部类（机制规则不点名），内部 Rust
-结构（`Registry` 等资源表）不受管辖。工厂名单属 API 面细节，唯一正文见
-`api-contract` spec「fromX 构造入口名单」，本 spec 不重述。
+结构（`Registry` 等资源表）不受管辖。工厂名单以各端代码为唯一真相源，
+本 spec 不重述。
 
 #### Scenario: 裸构造器即打回
 
@@ -426,8 +418,8 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
 程序为何如此编写。术语定义与公式 MUST 直接写进 docs（自包含）——编写以
 权威术语源为准，但 MUST NOT 以"见某书某章"代替内容。算法处 MUST 写明公式
 来源、近似/适用条件、容差依据（引用 manifest key）。全部公开 API MUST 有
-完整静态类型标注（Python 全量 type hints 过 mypy/pyright；TS 禁无差别
-`any`）。
+完整静态类型标注（TS 禁无差别 `any`；类型标注的机器校验以现有类型闸门为
+唯一真相源，本 spec 不重述）。
 
 代码内文档引用权威书目 MUST 用「书名 + 可访问链接」，引用格式唯一真相源为
 根 README 的 References 节；MUST NOT 在代码内文档写本地绝对路径（外部读者
@@ -470,9 +462,9 @@ spec/plan/tasks，不改铁律（修铁律走独立最高级变更并评估三�
      标准契约用语 `Deprecated: use X instead` 中的 `deprecated` 不属被禁标记。
 - **语义层（AI 审查承担）**：历史归因、口径变更叙述等需理解上下文才能判定的
   考古文字（如中文"某口径已废止""原方案被推翻"式叙述、契约声明与历史归因的
-  区分）**不进任何门禁词表**，改由两个 AI 审查环节承担：diff 行内的语义考古
-  归「元规则 review 三轴」Standards 轴，被触碰文件的全文归 health-check spec
-  的 apply 态体检。门禁只守固定形态，语义判断不交给词表硬匹配。
+  区分）**不进任何门禁词表**，改由「元规则 review 三轴」Standards 轴承担：
+  diff 行内与被触碰文件的全文语义考古都归该轴。门禁只守固定形态，
+  语义判断不交给词表硬匹配。
 
 注释判定口径：`.py` 与 `scripts/*_allowlist.txt` 中，行内 `#` 之后的内容即视为
 注释（不限于以 `#` 开头的整行）；当某 `#` 之前未转义的单引号或双引号任一为奇数个
@@ -588,11 +580,10 @@ CONTRIBUTING.md；治理 spec 本文、lessons-learned 账本与 archive 均不�
 
 ### Requirement: 元规则 文档受众分层
 
-全部规矩文档的受众 MUST 是 AI：`AGENTS.md`（行为准则 + 指针）、
-`openspec/specs/README.md`（spec 路由单入口，见「元规则 spec 路由单入口」）
-构成 **AI 必读区**；其余 spec（本 spec、lessons-learned 账本、各能力 spec）、
+全部规矩文档的受众 MUST 是 AI：`AGENTS.md`（行为准则 + 指针）是 **AI 必读区**
+的唯一常驻入口；其余 spec（本 spec、lessons-learned 账本）、
 `openspec/config.yaml`（工件规则与流程钩子）与各子项目 README（本目录命令）
-MUST 经 README 路由按需读取。人只看区只有两项——根 README（项目是什么）
+按需直接读取。人只看区只有两项——根 README（项目是什么）
 与 AI 呈上的决策表/全景表。人 MUST NOT 被要求阅读细节或撰写账本；
 人的职责 = 决策方向与点名执行。
 
@@ -607,9 +598,6 @@ Plan/ 生命周期（只放未执行任务、结论吸收后删除、终态整�
 随执行钩子存放，注入链最短；`AGENTS.md` 与 `CONTRIBUTING.md` 对此 MUST
 只留指针，MUST NOT 重述正文。
 
-各文档的内容分配清单属第②层执行细节，只列于 `openspec/specs/README.md`
-（按两区组织），清单增删不触发本 spec 变更。
-
 #### Scenario: 新事实正确归层
 
 - **WHEN** 产生一条新信息（坑/决定/准则/契约）
@@ -619,11 +607,6 @@ Plan/ 生命周期（只放未执行任务、结论吸收后删除、终态整�
 
 - **WHEN** 新增环境坑或实现决策记录
 - **THEN** 仅出现在 lessons-learned 账本，README/CONTRIBUTING 无新增坑节
-
-#### Scenario: 清单调整不动宪法
-
-- **WHEN** 内容分配清单需要调整（新增目录/章节改归属）
-- **THEN** 只改 `openspec/specs/README.md`，本 spec 与 `AGENTS.md` 不动
 
 #### Scenario: 规矩文档不要求人读细节
 
@@ -636,12 +619,6 @@ Plan/ 生命周期（只放未执行任务、结论吸收后删除、终态整�
 - **WHEN** 检查 `AGENTS.md`、`CONTRIBUTING.md`、`openspec/config.yaml`
   三处关于 Plan/ 生命周期的表述
 - **THEN** 仅 `config.yaml` 有正文，另两处为指针，无第二份正文
-
-#### Scenario: 必读区收敛为两文件
-
-- **WHEN** 检查 `AGENTS.md` 文档阅读入口与 `openspec/specs/README.md`
-- **THEN** 必读区只有 AGENTS.md 与 specs/README.md 两项，其余 spec 的
-  阅读时机只出现在 README 路由行，不散现于 AGENTS.md
 
 ### Requirement: 元规则 知识产权合规
 
@@ -741,7 +718,7 @@ Prior art 至少一条非空条目且含 URL、仓库内文件路径或「无现
 #### Scenario: 明示跳过合法
 
 - **WHEN** `tasks.md` 某打勾任务行同时含某锚点、"跳过"字样与 ISO 日期
-  （如 `- [ ] 7.3 apply 态体检：经人工裁决跳过（2026-11-16）`）
+  （如 `- [ ] 7.3 check:outdated：经人工裁决跳过（2026-11-16）`）
 - **THEN** `pnpm check:meta` 通过——该条视为已覆盖，裁决留痕在任务行内
 
 #### Scenario: 散文提及不算覆盖
@@ -1002,10 +979,10 @@ change 的 Prior art，不入宪法正文。
 - **Standards**：对照本 spec 全部铁律与元规则 + 代码坏味道；其中
   「元规则 代码只写使用信息」的**语义层考古**（历史归因、口径变更叙述、
   契约声明与历史归因的区分）由本轴 AI 审查承担——门禁只拦固定形态标记，
-  需理解上下文才能判定的考古文字在本轴逐行核查本次 diff；`openspec/`
-  下的 archive、lessons-learned 账本与 `Plan/` 不在本轴考古审查范围
-  （冻结历史与临时笔记）。diff 之外的全文考古由「diff 审后专职全文考古
-  步骤」收口（见下方 Scenario 与 health-check spec）。
+  需理解上下文才能判定的考古文字在本轴逐行核查本次 diff；对 diff 触碰
+  文件的**全文**（含被触碰但不在 diff 内的旧考古）一并审查，收口"改了
+  文件却漏审旧行"的盲区；`openspec/` 下的 archive、lessons-learned 账本与
+  `Plan/` 不在本轴考古审查范围（冻结历史与临时笔记）。
 - **Spec**：对照本 change 的 `specs/` delta 逐条核实现是否落地；
 - **Lessons**：对照 lessons-learned 账本 INDEX 逐条核对，命中即打回，
   并按该条目的复发检测方法复验。
@@ -1040,14 +1017,6 @@ change 的 Prior art，不入宪法正文。
 - **WHEN** Standards 轴发现本次 diff 改动的行内含门禁词表未覆盖的语义考古
   （历史归因、口径变更叙述）
 - **THEN** 该轴判违规打回，要求改写为只陈述当前契约——不因"门禁未报"而放行
-
-#### Scenario: diff 审后专职全文考古步骤
-
-- **WHEN** 三轴 review（审 diff）完成
-- **THEN** MUST 另有一道专职步骤对 diff 触碰文件的**全文**做语义考古审查
-  （机制与只读纪律见 health-check spec 的 apply 态体检）——三轴审 diff
-  确认本次变更准确有效，专职步骤收口"被触碰但不在 diff 内"的旧考古，
-  两步分工不可互相替代
 
 #### Scenario: 冻结历史与临时笔记不入考古审查
 
@@ -1213,8 +1182,7 @@ spec 规定维度⑤与符号级子项仅 archive 态适用）。容差：存在
   MUST 触发拆分评审（评而不必拆，结论留痕）。本 spec 维持单文件双段
   （铁律段/元规则段），拆分与否只由本条阈值触发评审决定。
 
-本条为治理机制约束，无数值容差；可测性由 review Standards 轴与
-`scripts/check_md.py`（路由一致性）承担。
+本条为治理机制约束，无数值容差；可测性由 review Standards 轴承担。
 
 #### Scenario: 新增规则先归层
 
@@ -1235,59 +1203,25 @@ spec 规定维度⑤与符号级子项仅 archive 态适用）。容差：存在
 - **THEN** 下一次触碰该文件的 change MUST 含拆分评审结论（拆或维持，
   留痕 design.md），不得无视
 
-### Requirement: 元规则 spec 路由单入口
-
-`openspec/specs/README.md` MUST 是全部 spec 的唯一路由入口：宪法按任务
-路由（改代码/API/CI 读铁律段、改文档/流程/法务读元规则段）、账本先扫
-INDEX、每个能力 spec 一行"何时读"条件。`AGENTS.md` 对此 MUST 只留一句
-硬护栏指针（"动手前先读 `openspec/specs/README.md`"），MUST NOT 重述
-路由清单；`openspec/specs/` 下新增或删除能力目录 MUST 同一 change 内
-同步更新 README。本条为治理机制约束，无数值容差；一致性由
-`scripts/check_md.py` SPECS ROUTER 规则门禁强制。
-
-#### Scenario: 路由与目录双向一致
-
-- **WHEN** `openspec/specs/` 存在某能力目录而 README 无对应行，
-  或 README 某行指向不存在的目录
-- **THEN** `pnpm check:md` 失败（SPECS ROUTER 命中报告）
-
-#### Scenario: 行为准则不重述路由清单
-
-- **WHEN** 检查 `AGENTS.md` 的文档阅读入口相关内容
-- **THEN** 只含指向 specs/README.md 的指针句，无逐 spec 路由清单正文
-
 ### Requirement: 元规则 语言分区机器闸门
 
 文档语言约定（代码/配置/CI 步骤体属英文区，中文只进 `openspec/` 与 `Plan/`）
 MUST 由 `scripts/check_comments.py`（命令 `pnpm check:meta`）机器强制：对扫描
-面内六类后缀（`.rs`/`.py`/`.ts`/`.yml`/`.yaml`/`.toml`）文件的**全部行**（不
-限注释行）检测 CJK 统一表意文字（`\u4e00-\u9fff`），命中即红。全角标点不属
-被禁字符。仅两条豁免路径——有效 spec 标题引用形状、门禁自身与自测白名单——
-判据见场景；`openspec/` 与 `Plan/` 属中文区，沿用既有豁免目录机制不扫。
+面内代码类后缀文件的**全部行**（不限注释行）检测 CJK 统一表意文字，命中即红；
+全角标点不属被禁字符；英文区不给任何散文豁免后门，仅门禁自身与自测白名单
+文件整文件豁免；`openspec/` 与 `Plan/` 属中文区，沿用既有豁免目录机制不扫。
+后缀集合与白名单判据以脚本实现为唯一真相源。
 
 #### Scenario: 英文区文件出现中文即红
 
-- **WHEN** 扫描面内某六类后缀文件的任一行（含 `ci.yml` 的 `run:` 步骤体等非
-  注释行）出现 CJK 统一表意文字，且该行无有效豁免
+- **WHEN** 扫描面内某代码类文件的任一行（含 CI 配置的 `run:` 步骤体等非
+  注释行）出现 CJK 统一表意文字，且该文件不在白名单内
 - **THEN** `pnpm check:meta` 失败，报告指明文件、行号与命中的具体字符
 
-#### Scenario: 有效 spec 标题引用放行
+#### Scenario: spec 标题引用不产生豁免
 
-- **WHEN** 某行含 `「过期体检命令」(specs/dependency-upgrade/spec.md)` 且该
-  spec 文件存在、`过期体检命令` 确为该文件中的标题
-- **THEN** `pnpm check:meta` 对该行放行，不因中文报错
-
-#### Scenario: 无效 spec 引用不放行
-
-- **WHEN** 某行含 `「不存在标题」(specs/dependency-upgrade/spec.md)`（标题在
-  该文件不存在）或路径指向不存在的 spec 文件
-- **THEN** `pnpm check:meta` 失败并报"豁免引用无效"
-
-#### Scenario: 半截豁免形状不放行
-
-- **WHEN** 某行只含 `「某标题」`（缺路径）或只含 `(specs/.../spec.md)`（缺
-  中文标题），形状不完整
-- **THEN** `pnpm check:meta` 对该行照常检测中文，半截形状不产生豁免
+- **WHEN** 英文区某行含 `「某标题」(specs/.../spec.md)` 形状的中文引用
+- **THEN** `pnpm check:meta` 对该行照常检测中文并报红——引用形状不再是豁免路径
 
 #### Scenario: 门禁自身与自测文件不误报
 

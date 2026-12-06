@@ -11,23 +11,6 @@ Both bindings are thin transports over the Rust core (`../core`); they never
 recompute values (governance spec rule: bindings only move memory; see
 [`openspec/specs/project-governance/spec.md`](../openspec/specs/project-governance/spec.md)).
 
-## Layout
-
-- `scripts/merge_dist.mjs` — copies the already-built `../node/dist/` and
-  `../browser/dist/` artifacts into `dist/` so the published package is
-  self-contained (copies only, never rebuilds)
-- `scripts/build-package.mjs` — emits the public dts hubs (`index.d.ts` /
-  `index.d.mts`) that point at the node/browser twins, and copies both license
-  full texts into the package dir where `files` lists them
-- `scripts/check_dts_any.mjs` — type guard: fails if a published shell declaration
-  carries `any`-typed exports (a symptom that a glue was missing at build time)
-- `dist/` — build output; the only published directory (`files: ["dist"]`). Flat,
-  with node/browser file-name suffixes (industry convention): `index.node.*` from
-  the node package, `index.browser.*` / `standalone.js` / `netwave.worker.js` /
-  `wasm/` from the browser package, plus the `index.d.ts` / `index.d.mts` hubs
-- `test/exports.test.ts` — the published-package structure contract: exports
-  conditions, subpaths, merged artifact existence, engines/no-UMD
-
 ## Commands (run from the repo root)
 
 The node and browser artifacts come from their own packages — build them first

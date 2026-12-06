@@ -26,6 +26,9 @@ governance spec、`openspec/config.yaml`、子项目 README）由 AI 读取并�
   必须问人，直到歧义清零，不许自己选，也不接受“别问了直接给方案”类口令豁免。
   提问不需要口令——提问不改动任何东西。
 - **找事实归 agent，拍板归人**：能从环境查到的不许甩给人；决定权不替人行使。
+- **代码为唯一真相源**：代码、配置与测试是全部事实的唯一真相源；任何文档
+  MUST NOT 复述其内容（清单、签名、布局、参数、文件位置与职责），指针亦禁——
+  查事实直接读代码。豁免：执行所需的命令与其内嵌路径不算复述。
 - **动词复述**：执行写操作（改文件 / git / 构建 / 发布）前输出一行
   `本次只做 X / 不做 Y / 必做闸门 Z`，每项一句话，禁止扩写成段；
   只读动作与点名任务范围内的琐碎直改（点名原话即授权范围，不得外延）免；
@@ -137,19 +140,17 @@ change（出处：change `enforce-decision-capture-in-change`）。
 ## 项目铁律（动手前必读，此处不重述）
 
 - **[openspec/specs/project-governance/spec.md](openspec/specs/project-governance/spec.md)** —
-  netwave 全部硬约束的唯一真相源，按任务路由读：**改文档/流程/法务** →
-  元规则段（真相源/冻结/教学式 docs/注释内容/引用/受众分层/知产合规）；
-  **改产品代码/API/CI** → 铁律段（数据布局/TDD/容差/skrf/z0/性能/覆盖率/
-  worker/协议/命名/构造入口）
+  netwave 全部硬约束的唯一真相源：改文档/流程/法务读元规则段，
+  改产品代码/API/CI 读铁律段（分段与条目以该 spec 本身为准）
 - OpenSpec 开发工作流（六步循环、技能地图、工具链状态）见
   [CONTRIBUTING.md](CONTRIBUTING.md)；`/opsx:*`
   命令会自动注入约束指针（[openspec/config.yaml](openspec/config.yaml)）
 
 ## 文档阅读入口
 
-- **动手前先读 [openspec/specs/README.md](openspec/specs/README.md)**——全部
-  spec 的唯一路由（宪法分段、账本 INDEX、能力 spec 何时读、内容分配清单），
-  本文件不重述路由清单；子项目 README 只放本目录命令，坑唯一存账本。
+- 规矩正文只有两处：**governance spec**（上节链接）与
+  **lessons-learned 账本**（[INDEX](openspec/specs/lessons-learned/INDEX.md)）；
+  其余 spec 按需直读，子项目 README 只放本目录命令，坑唯一存账本。
 - **参考第三方前先查账本许可表**（lessons-learned docs 分片）：GPL 源只读思想不开代码（宪法 知识产权合规）。
 
 **历史** → git log（文档不留存）。

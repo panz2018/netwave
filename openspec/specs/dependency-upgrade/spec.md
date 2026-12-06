@@ -358,11 +358,11 @@ cargo workspace。新环境落地后自动纳入，无需改脚本。
 
 ### Requirement: 过期体检命令
 
-仓库 MUST 提供聚合体检命令 `pnpm check:outdated`，覆盖四段：项目依赖
-（`pnpm outdated`、`cargo update --dry-run`、`uv lock --upgrade --dry-run`）、
+仓库 MUST 提供聚合体检命令 `pnpm check:outdated`，覆盖四段：项目依赖、
 全局 CLI（当前版本 vs 最新 LTS/稳定版）、GitHub 压缩包直装工具与 cargo
 子命令（已装版本 vs 最新 release）、CI actions（workflow 内 `uses:` 的
-action 当前 tag vs 最新 release tag）。体检按发现覆盖环境（见「体检按发现
+action 当前 tag vs 最新 release tag）。各段探针命令以体检脚本为唯一真相源，
+本 spec 不重述。体检按发现覆盖环境（见「体检按发现
 覆盖全部环境」），全局 CLI 与直装工具的探针集为体检程序内常量（新增探针
 改一处）。**每一段**报出 latest/target 前 MUST 消费版本限制记录判定
 （见「版本限制记录数据文件」），MUST NOT 有绕过过滤的段；运行时/工具钉版
@@ -386,8 +386,7 @@ MUST NOT 影响退出码；FAILED 仅保留给不依赖网络运气的真错误�
 
 - **WHEN** 体检跑完四段
 - **THEN** 末尾打印一行 `SUMMARY: <N> LAG (<分段计数>)`，N 为各段落后项总数
-  （pnpm 表数据行、cargo `Updating … -> …` 行、uv 变更行、运行时钉版、
-  全局 CLI、直装工具、CI actions 各按 LAG 标记计数）
+  （各段按体检脚本所报的 LAG 标记计数，口径以脚本为唯一真相源）
 - **AND** 无落后时打印 `SUMMARY: 0 LAG (all current)`，使截断视图也能一眼
   看出是否整段被漏看
 

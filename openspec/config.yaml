@@ -67,17 +67,10 @@ rules:
 operations:
   apply:
     guidance:
-      - apply 期每个产生改动的任务 MUST 由 worker 子代理执行、reviewer 子代理
-        独立核验（运动员≠裁判），判据与机制唯一正文见 governance spec「元规则
-        任务完成须独立核验」与本仓 `scripts/check_tasks.py`。本条是横切执行规则，
-        不设收尾锚点
       - 本次 change 完成的任务/定案的结论，其在 Plan/ 中的对应章节必须
         当场删除（不留已完成的规划文字），只保留未执行或待改善的任务；
         删后跑 pnpm check:md（锚点 `Plan/`）
-      - apply 完成前扫 openspec/specs/ 全目录，对照本次改动产出
-        "更新/新增/退役"三态时效结论（哪些 spec 需改而未改、需新增、
-        可退役），留痕于本 change 的 tasks.md 完成记录；结构一致性由
-        check_md.py SPECS ROUTER 门禁兜底（锚点 `三态时效`）
+
       - apply 全部任务完成后、三轴 review 之前 MUST `pnpm test` 全绿
         （全量测试含四端对拍，先于 review 排除实现断裂）
       - 本次改动若含改名/移动/删除的文件或公开符号，apply 收尾（三轴 review
@@ -102,11 +95,6 @@ operations:
         「元规则 review 三轴」对照本 change 工件（proposal/specs/design/
         tasks）审实现 diff，diff 文件集逐文件对上 tasks.md，对不上即越权、
         停手还原，硬伤清零才准入后续步骤（锚点 `三轴`）
-      - 三轴 review 之后、check:outdated 之前 MUST 执行被触碰文件全文
-        只读体检（health-check spec 的 apply 态：语义考古维 + 四维，
-        发现附文件+行号+证据落 Plan/ 等点名，不阻塞；全豁免时记
-        "已查，无适用文件"；规则本体见 health-check spec，本条不复述）
-        （锚点 `体检`）
       - apply 中途拍板的决定当场追加进 proposal.md 的 `## 已定裁决` 段并补
         对应任务行；收尾复查每个关键词的载体任务已打勾，未打勾即红
         （锚点 `迟到追加`）
@@ -123,9 +111,3 @@ operations:
         已完成/已定案的章节一律删除（结论已在主 spec——openspec 是结论的
         唯一事实源，Plan/ 不留存）、与主 spec 冲突的当场指出；Plan/ 只留
         未执行任务，终态是整目录删除（追溯靠 git log）
-      - 归档完成（sync 核对与目录移动）后 MUST 执行 health-check spec
-        规定的 archive 态只读体检，发现由主代理写入 Plan/ 等人工点名；
-        该体检 MUST 执行，其发现不追溯影响已完成的归档（触发时机、只读
-        边界、三级去重、上限与硬伤标注等规则本体见该 spec，本条不复述）
-      - 归档前扫 openspec/specs/ 全目录做三态时效检查（更新/新增/退役），
-        结论留痕归档工件；specs/README.md 路由表随增删同步更新

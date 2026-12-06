@@ -5,25 +5,7 @@ scattering-parameter math. The Python, Node (napi) and WASM bindings are
 deliberately thin transports over this crate — they must never recompute values
 (governance spec rule: bindings only move memory; see
 [`openspec/specs/project-governance/spec.md`](../openspec/specs/project-governance/spec.md)).
-
-Current stage: the `Touchstone` state class is the single data authority —
-parsing (`from_text`/`from_bytes`/`from_url`), the pure-data factory
-(`from_data`), the S master buffer (`Arc<Vec<f64>>`, shared zero-copy with the
-bindings), and the derived domains (Z/Y/G/H). `Frequency` is the frequency axis.
-`from_bytes`/`to_bytes` are the byte boundary: encoding whitelists `UTF-8` and
-`ISO-8859-1` (read default guesses UTF-8 → latin-1, write default UTF-8; see
-the touchstone-core spec's encoding contract).
-
-## Layout
-
-- `src/lib.rs` — public API + the interleaved complex layout contract
-- `tests/` — integration tests (a few inline unit tests live in `src/`; TDD
-  applies to every future verb)
-- `scripts/dump.rs` — cross-binding dump: writes the λ↔f axis and the
-  Touchstone S master data into `oracle/tmp/core/`
-  (declared as `[[example]]` in `Cargo.toml`; cargo only auto-discovers
-  `examples/`)
-- `benches/scaffold.rs` — criterion benchmarks feeding the bench gate
+The public API, data layout and encoding contracts live in the code itself.
 
 ## Commands
 

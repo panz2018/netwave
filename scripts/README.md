@@ -2,16 +2,14 @@
 
 Workspace-level tools only: CI gates and toolchain helpers. Not part of any
 published package. Cross-binding grading lives in
-[`oracle/compare_cross.py`](../oracle/compare_cross.py). A dump that serves a
-single subproject lives in that subproject's `scripts/`
-(`core/scripts/dump.rs`, `python/scripts/dump.py`, `node/scripts/dump.mjs`,
-`browser/scripts/dump.mjs`).
+[`oracle/compare_cross.py`](../oracle/compare_cross.py); a dump that serves a
+single subproject lives in that subproject's own `scripts/`.
 
 ## Scripts
 
 | Script                       | Purpose                                                                                                                                                                                                                                                                                                                                                                                                                                                            | Usage (from repo root)                                             |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------ |
-| `bench_gate.py`              | criterion regression gate: fails on mean regression above the threshold (default `0.20`, ci-matrix spec)                                                                                                                                                                                                                                                                                                                                                           | `python3 scripts/bench_gate.py target/criterion [threshold]`       |
+| `bench_gate.py`              | criterion regression gate: fails on mean regression above the threshold (default in the script)                                                                                                                                                                                                                                                                                                                                                                    | `python3 scripts/bench_gate.py target/criterion [threshold]`       |
 | `install_cargo_llvm_cov.sh`  | installs `cargo-llvm-cov` from GitHub **latest** official prebuilt tarballs (linux/macOS/windows; faster than `cargo install`)                                                                                                                                                                                                                                                                                                                                     | `bash scripts/install_cargo_llvm_cov.sh`                           |
 | `coverage_gate.py`           | coverage floor gate: reads a cargo-llvm-cov `codecov.json` (OR-merged line coverage) and fails below the floor; called by each test entry that produces a coverage report                                                                                                                                                                                                                                                                                          | `python3 scripts/coverage_gate.py coverage/coverage-core.json 100` |
 | `versions/`                  | version governance domain: rule-driven consistency gate + networked freshness check (see [versions/README.md](versions/README.md))                                                                                                                                                                                                                                                                                                                                 | `uv run python scripts/versions/check_versions.py`                 |
@@ -24,8 +22,7 @@ aggregate commands defined in [`package.json`](../package.json):
 `pnpm check:md` (markdown links/anchors + code-span detection),
 `pnpm check:meta` (CI completeness, license, vocab, comment hygiene, proposal
 sections, version consistency, Python hygiene), `pnpm check:tasks` (task-list
-grading). One exception: `check_archive_findings.py` runs only from the
-pre-commit hook, guarding staged archive moves. Cross-binding dump + compare
+grading). Cross-binding dump + compare
 runs via `pnpm test:cross` (a test gate: it executes all four ends).
 `pnpm check` chains the static gates.
 

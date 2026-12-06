@@ -2,16 +2,8 @@
 
 Numeric reference and grading for netwave cross-validation. All cross-end
 comparison happens here; each binding (core/python/node/browser) only dumps its
-own computed results into `tmp/` (gitignored).
-
-## Layout
-
-- `manifest.json` — cross-end grading tolerance contract (single source)
-- `samples/` — shared Touchstone samples (`dut.s1p` / `dut.s2p` / `dut.s4p`)
-- `LICENSE-NOTES.md` — provenance and licenses of borrowed samples
-- `compare_cross.py` — horizontal-axis grader (four ends vs each other)
-- `tmp/` — answer sheets dumped by the four ends (gitignored, layered
-  `<end>/<sample>/<field>.bin`)
+own computed results into `tmp/` (gitignored). The tolerance contract, sample
+provenance and grader behavior live in the files themselves.
 
 ## Run
 
