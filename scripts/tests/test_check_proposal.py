@@ -14,13 +14,13 @@ import pytest
 
 # Closing task lines covering each apply-step anchor, in guidance order.
 ALL = [
-    "- [ ] 4.5 Plan/ 瘦身：本 change 结论若涉及 `Plan/` 对应章节则当场删除。 验证: none",
-    "- [ ] 4.4 三态时效检查：扫 `openspec/specs/` 全目录，产出更新/新增/退役结论。 验证: none",
+    "- [ ] 4.5 Plan/ 瘦身：本 change 结论若涉及 `Plan/` 对应章节则当场删除。 验证: `pnpm check:md`",
+    "- [ ] 4.4 三态时效：扫 `openspec/specs/`，产出更新/新增/退役结论。 验证: `pnpm check:md`",
     "- [ ] 4.9 旧名清零：全仓 grep 本次改名/删除的旧标识符，活文件零残留。 验证: `pnpm check`",
-    "- [ ] 4.9b 引用归位：逐个改名/删除/移动文件核对 spec/文档位置职责散文。 验证: none",
-    "- [ ] 4.2 三轴 review：按 governance「元规则 review 三轴」审实现 diff。 验证: none",
-    "- [ ] 4.3 apply 态体检：对 diff 触碰文件全文只读体检。 验证: none",
-    "- [ ] 4.7 apply 中途迟到追加的决定已当场写回已定裁决段并补任务。 验证: none",
+    "- [ ] 4.9b 引用归位：逐个改名/移动文件核对散文。 验证: `pnpm check:meta`",
+    "- [ ] 4.2 三轴 review：按 governance「元规则 review 三轴」审实现 diff。 验证: `pnpm check`",
+    "- [ ] 4.3 apply 态体检：对 diff 触碰文件全文只读体检。 验证: `pnpm check:tasks`",
+    "- [ ] 4.7 apply 中途迟到追加的决定已当场写回已定裁决段并补任务。 验证: `pnpm check:meta`",
     "- [ ] 4.6 跑 `pnpm check:outdated` 并消化所报 LAG。 验证: `pnpm check:outdated`",
 ]
 
@@ -96,7 +96,7 @@ motivation
 
 
 def _valid_tasks() -> str:
-    return "# Tasks\n\n" + "\n".join(ALL) + "\n- [ ] 9.0 落地 `裁决段` 机制。 验证: none\n"
+    return "# Tasks\n\n" + "\n".join(ALL) + "\n- [ ] 9.0 落地 `裁决段` 机制。 验证: `pnpm check`\n"
 
 
 def _make_change(tmp_path: Path, name: str, proposal: str, tasks: str | None) -> Path:
@@ -734,10 +734,22 @@ def test_missing_verify_field(tmp_path: Path) -> None:
     assert len(errs) == 1 and ":3:" in errs[0]
 
 
-def test_verify_none_ok(tmp_path: Path) -> None:
-    # `验证: none` is a legal field (judgement task) — not reported.
+def test_verify_none_is_error(tmp_path: Path) -> None:
+    # `验证: none` is banned (same criterion as check_tasks.py, which bans it for
+    # checked tasks; this gate checks every task line, unchecked included,
+    # because drafting must not introduce none). A judgement task rewrites
+    # its verification as a reproducible product-existence command.
     change = _verify_change(tmp_path, "# Tasks\n\n- [ ] 1.1 judge 验证: none\n")
-    assert check_proposal.check_verify_field(change) == []
+    errs = check_proposal.check_verify_field(change)
+    assert len(errs) == 1 and ":3:" in errs[0] and "none" in errs[0]
+
+
+def test_verify_field_without_command_is_error(tmp_path: Path) -> None:
+    # A `验证:` field whose value is not a backticked command (anything but
+    # `none`, e.g. bare prose) carries nothing reproducible to rerun -> red.
+    change = _verify_change(tmp_path, "# Tasks\n\n- [x] 1.1 done 验证: 人工确认\n")
+    errs = check_proposal.check_verify_field(change)
+    assert len(errs) == 1 and ":3:" in errs[0]
 
 
 def test_verify_backticked_command_ok(tmp_path: Path) -> None:
@@ -765,4 +777,101 @@ def test_main_missing_verify_field_is_error(tmp_path: Path, monkeypatch) -> None
     monkeypatch.setattr(check_proposal, "CHANGES_DIR", tmp_path / "changes")
     monkeypatch.setattr(check_proposal, "ARCHIVE_DIR", tmp_path / "changes" / "archive")
     _make_change(tmp_path, "bad", _decision_proposal(["裁决段"]), "# Tasks\n\n- [ ] 1.1 no field\n")
+    assert check_proposal.main() == 1
+
+
+# --- rules.tasks anchor-enumeration reverse check --------------------------
+# operations.apply.guidance defines each closing-step anchor with an
+# end-of-line 「锚点 `X`」 marker; rules.tasks must point at that machine-defined
+# set, never copy the enumeration — two copies of the same list drift apart.
+# Threshold: >= 2 distinct backticked
+# guidance-anchor names inside rules.tasks = enumeration.
+
+_ANCHOR_CONFIG_TMPL = """rules:
+  tasks:
+{tasks_lines}
+operations:
+  apply:
+    guidance:
+      - Plan 瘦身（锚点 `Plan/`）
+      - 三态时效检查（锚点 `三态时效`）
+      - 三轴 review（锚点 `三轴`）
+  archive:
+    guidance:
+      - 归档瘦身
+"""
+
+
+def _anchor_config(tasks_rule: str) -> str:
+    tasks_lines = "\n".join(f"    - {ln}" for ln in tasks_rule.splitlines())
+    return _ANCHOR_CONFIG_TMPL.format(tasks_lines=tasks_lines)
+
+
+def test_rules_tasks_enumeration_is_error(tmp_path: Path, monkeypatch) -> None:
+    # rules.tasks copying the anchor list (here 3 of the fixture's anchors) is red.
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        _anchor_config(
+            "收尾打勾任务 MUST 逐条覆盖八条锚点（`Plan/`、`三态时效`、`三轴`），"
+            "每条锚点至少出现在一个任务行。"
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
+    errs = check_proposal.check_config_rules_no_anchor_enumeration()
+    assert len(errs) == 1
+    assert "rules.tasks" in errs[0]
+    assert "Plan/" in errs[0]
+
+
+def test_rules_tasks_pointer_only_is_ok(tmp_path: Path, monkeypatch) -> None:
+    # The pointer wording (`operations.apply.guidance` is not an anchor name)
+    # and non-anchor backticked text (`- [ ]`) stay green.
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        _anchor_config(
+            "写 tasks.md 时收尾打勾任务 MUST 逐条覆盖 `operations.apply.guidance` "
+            "锚点标记定义的全集；每条锚点至少出现在一个 `- [ ]`/`- [x]` 行。"
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
+    assert check_proposal.check_config_rules_no_anchor_enumeration() == []
+
+
+def test_rules_tasks_single_anchor_mention_is_ok(tmp_path: Path, monkeypatch) -> None:
+    # One legitimate backticked anchor reference is not an enumeration: the
+    # threshold is >= 2 distinct guidance anchors.
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        _anchor_config("tasks.md 在收尾前 MUST 有一条按 `三轴` 的 review 任务。"),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
+    assert check_proposal.check_config_rules_no_anchor_enumeration() == []
+
+
+def test_rules_tasks_section_absent_is_ok(tmp_path: Path, monkeypatch) -> None:
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text("rules:\n  proposal:\n    - x\n", encoding="utf-8")
+    monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
+    assert check_proposal.check_config_rules_no_anchor_enumeration() == []
+
+
+def test_real_repo_rules_tasks_is_pointer_only() -> None:
+    # The live config.yaml points at the anchor set and never copies it.
+    assert check_proposal.check_config_rules_no_anchor_enumeration() == []
+
+
+def test_main_rules_tasks_enumeration_is_error(tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    monkeypatch.setattr(check_proposal, "CHANGES_DIR", tmp_path / "changes")
+    monkeypatch.setattr(check_proposal, "ARCHIVE_DIR", tmp_path / "changes" / "archive")
+    cfg = tmp_path / "config.yaml"
+    cfg.write_text(
+        _anchor_config("收尾打勾任务 MUST 覆盖（`Plan/`、`三态时效`、`三轴`）。"),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
+    _make_change(tmp_path, "good", _decision_proposal(["裁决段"]), _valid_tasks())
     assert check_proposal.main() == 1

@@ -3,7 +3,8 @@
 {
   "globs": ["**/*.md"],
   // .claude/ 为第三方生成的 skill 文件；node_modules/.venv/target 为依赖产物
-  // （含嵌套路径，故用 **/ 前缀），均不适用本仓库格式规范
+  // （含嵌套路径，故用 **/ 前缀）；**/.findings/ 为 reviewer 核验报告（证据
+  // 散文，非仓库文档），均不适用本仓库格式规范
   "ignores": [
     "**/node_modules/**",
     "**/.venv/**",
@@ -11,7 +12,8 @@
     "**/target/**",
     "**/target-wasm/**",
     ".git/**",
-    ".claude/**"
+    ".claude/**",
+    "**/.findings/**"
   ],
   "config": {
     // 格式归 Prettier（见 .prettierrc.json），此处只留内容性规则；

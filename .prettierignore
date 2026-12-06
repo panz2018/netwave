@@ -1,5 +1,7 @@
 # Third-party generated skill files — not covered by repo style rules.
 .claude/
+# Reviewer findings reports — prose evidence, not repo-style documents.
+**/.findings/
 # Dependency / build artifacts.
 node_modules/
 target/

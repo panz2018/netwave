@@ -31,6 +31,12 @@ rules:
     - tasks.md 的验证命令 MUST 引用根聚合入口（`pnpm check` / `pnpm test` /
       `pnpm test:cross` 等），禁止手抄 CI 步骤的内联参数（参数唯一承载在
       scripts/run/test_*.sh，手抄即口径漂移源）
+    - tasks.md 每个任务行 MUST 带 `验证:` 字段且值为反引号包裹的可复跑命令；
+      `验证:` 后无命令、或值为 none 即红（门禁 scripts/check_proposal.py 查全部
+      任务行含未打勾者、scripts/check_tasks.py 查已打勾者，同口径禁 none——提案
+      期即不得引入 none）；判定型任务不豁免，MUST 把验证改写为可复跑的产物存在性
+      检查（如 `test -f <产物>` 加 `grep -c` 逐维标题计数），使"打勾"始终对应
+      机器可重跑的判据而非口头声明
     - 每个数值实现任务前必须先有一条会失败的测试（red 先于 green）
     - 跨端改动必须包含 cross-binding 跨绑定对拍任务
     - 数值实现任务的验收标准须包含"docs 达到教学式标准（宪法元规则）"
@@ -45,9 +51,8 @@ rules:
       破损、流程走不通才停下报告；下限变更（MSRV、engines.node、
       CI 底线格）等人工发起。消化完成后 MUST 复跑 pnpm check:outdated
       至退出码 0（SUMMARY 归零）才算本项完成，防漏消化
-    - 写 tasks.md 时收尾打勾任务 MUST 逐条覆盖本文件 operations.apply.guidance
-      的八条锚点（`Plan/`、`三态时效`、`旧名清零`、`引用归位`、`三轴`、`体检`、
-      `迟到追加`、`check:outdated`），
+    - 写 tasks.md 时收尾打勾任务 MUST 逐条覆盖 `operations.apply.guidance`
+      锚点标记定义的全集，
       每条锚点至少出现在一个 `- [ ]`/`- [x]` 行；明示跳过者写成同行含锚点 +
       "跳过" + ISO 日期（YYYY-MM-DD）的打勾行（门禁 scripts/check_proposal.py
       同口径判定，只查存在性不数次数）

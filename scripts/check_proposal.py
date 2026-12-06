@@ -79,6 +79,13 @@ DECISION_SECTION = "已定裁决"
 DECISION_KEYWORD = re.compile(r"^-\s*`([^`]+)`：")
 TASK_LINE = re.compile(r"^\s*-\s*\[([ xX])\]")
 
+# Verify-field rule (same criterion as check_tasks.py, which bans `验证: none` for
+# checked tasks; this gate checks every task line, unchecked included, so
+# drafting cannot introduce none). The only acceptable form is a backticked
+# command at end of line — the same anchored pattern check_tasks.py uses, so a
+# task whose description merely mentions `验证:` is not mistaken for the field.
+VERIFY_CMD = re.compile(r"验证:\s*`([^`]+)`\s*$")
+
 # Reference-relocation rule: when a change renames/moves/deletes files, the
 # `引用归位` closing task must list every such file so its prose references in
 # specs/docs get updated. The authoritative file set is the diff from this
@@ -449,6 +456,49 @@ def guidance_anchors():
     return ANCHOR_MARKER.findall(apply_block)
 
 
+def _rules_tasks_section_text(text):
+    """Body of the rules.tasks block in a config.yaml text: the lines after the
+    2-space-indented `tasks:` key, up to the next line indented less than its
+    items (a sibling rules key, `operations:`, or a column-0 comment). None when
+    the section is absent."""
+    lines = text.splitlines()
+    start = next((i for i, ln in enumerate(lines) if re.match(r"^  tasks:\s*$", ln)), None)
+    if start is None:
+        return None
+    body = []
+    for ln in lines[start + 1 :]:
+        if ln.strip() and not ln.startswith("    "):
+            break
+        body.append(ln)
+    return "\n".join(body)
+
+
+def check_config_rules_no_anchor_enumeration():
+    """Return errors when config.yaml's rules.tasks copies the anchor enumeration.
+
+    operations.apply.guidance defines each closing-step anchor with an end-of-line
+    「锚点 `X`」 marker; rules.tasks MUST point at that machine-defined set, never
+    list it — two copies of the same list drift apart.
+    Threshold: >= 2 distinct guidance-anchor names appear as complete backticked
+    spans inside rules.tasks = enumeration. A single legitimate reference (e.g. a
+    rule keyed on `三轴`) stays green; a pointer span like `operations.apply.guidance`
+    or unrelated backticked text (`验证:`, `- [ ]`) is not an anchor name and never
+    counts. Dormant when rules.tasks is absent."""
+    section = _rules_tasks_section_text(CONFIG_YAML.read_text(encoding="utf-8"))
+    if section is None:
+        return []
+    anchors = set(guidance_anchors())
+    found = {m.strip("`") for m in BACKTICK.findall(section)} & anchors
+    if len(found) >= 2:
+        return [
+            f"{_rel(CONFIG_YAML)}: rules.tasks enumerates guidance anchors "
+            f"{sorted(found)} — rewrite to point at the set "
+            "(`operations.apply.guidance` 锚点标记定义的全集) instead of copying "
+            "the list (two copies drift)"
+        ]
+    return []
+
+
 def _rel(path):
     """Repo-relative path for error messages; falls back to the path itself
     when it lies outside ROOT (test fixtures under tmp_path)."""
@@ -555,30 +605,43 @@ def check_guidance_coverage(change_dir):
 
 def check_verify_field(change_dir):
     """Return errors for the `验证:` field rule on one change: every task item in
-    tasks.md MUST carry a `验证:` field (a backticked command or `none`), so each
-    task states how its completion is verified. An item is a `- [ ]`/`- [x]` line
-    plus its indented continuation lines (markdown wraps long task text, so the
-    field may sit on any of them). Missing field -> red with the checkbox line number."""
+    tasks.md MUST carry a backticked `验证:` command, so each task states how its
+    completion is re-verified. `验证: none` is banned (same criterion as check_tasks.py,
+    which bans it for checked tasks; this gate checks ALL task lines, unchecked
+    included, because drafting must not introduce none): a judgement-type task
+    rewrites its verification as a product-existence command (e.g. a `test -f`
+    on the artifact plus a `grep -c` per-dimension heading count). An item is a
+    `- [ ]`/`- [x]` line plus its indented continuation lines (markdown wraps
+    long task text, so the field may sit on any of them). Missing field or a
+    field without a backticked command -> red with the checkbox line number."""
     tasks = change_dir / "tasks.md"
     if not tasks.is_file():
         return []
     rel = _rel(change_dir)
     errors = []
-    cur_no, cur_has = None, False
+    cur_no, cur_field, cur_cmd = None, False, False
 
     def _flush():
-        if cur_no is not None and not cur_has:
-            errors.append(
-                f"{rel}:{cur_no}: task line has no `验证:` field "
-                "(every task must state its verification command or `验证: none`)"
+        if cur_no is None or cur_cmd:
+            return
+        errors.append(
+            f"{rel}:{cur_no}: "
+            + (
+                "task line has `验证:` without a backticked command — `验证: none` "
+                "is banned; rewrite as a reproducible command (judgement tasks: "
+                "product-existence checks, e.g. `test -f <artifact>` + `grep -c`)"
+                if cur_field
+                else "task line has no `验证:` field (every task must carry `验证: `<command>``)"
             )
+        )
 
     for i, ln in enumerate(tasks.read_text(encoding="utf-8").splitlines(), 1):
         if TASK_LINE.match(ln):
             _flush()
-            cur_no, cur_has = i, "验证:" in ln
+            cur_no, cur_field, cur_cmd = i, "验证:" in ln, bool(VERIFY_CMD.search(ln))
         elif cur_no is not None and ln.strip():
-            cur_has = cur_has or "验证:" in ln
+            cur_field = cur_field or "验证:" in ln
+            cur_cmd = cur_cmd or bool(VERIFY_CMD.search(ln))
     _flush()
     return errors
 
@@ -650,6 +713,11 @@ def check_decision_capture(change_dir):
 
 
 def main() -> int:
+    config_errors = check_config_rules_no_anchor_enumeration()
+    if config_errors:
+        for e in config_errors:
+            print(f"::error::{e}", file=sys.stderr)
+        return 1
     if not CHANGES_DIR.is_dir():
         print("proposal gate OK: no changes directory")
         return 0
