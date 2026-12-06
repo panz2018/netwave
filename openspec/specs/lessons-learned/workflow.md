@@ -469,6 +469,8 @@
 - 规则：写 `验证:` 命令前 MUST 确认该命令不会（直接或间接）调用
   `scripts/check_tasks.py`——判卷器自身、`pnpm check:tasks` 禁作验证命令；
   载体/锚点类判定选 `pnpm check:meta`（判卷在 check_proposal.py，效果等价）。
+  已落闸门：判卷器对收集到的验证命令做极大命令集去重（自身跳过）——指向
+  `check_tasks.py`/`check:tasks` 的命令不执行，递归已机器封死。
 - 复发检测：提交/apply 末尾 `check:tasks` 运行时长异常（远超全量 check）
   或出现嵌套 `check_tasks.py` 进程，即本条复发——查 tasks.md 验证命令是否
   含 `check:tasks`/`check_tasks.py`。
