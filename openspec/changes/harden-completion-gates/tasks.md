@@ -38,3 +38,13 @@
   - 完成记录（三态结论）：**更新**——常驻 `ci-matrix`「治理脚本单测进 CI」的覆盖率范围枚举句与已假的"暂不设地板"句（L563-566）、`project-governance`「元规则 任务完成须独立核验」的 `验证: none` 豁免场景（L1106-1111），均由本 change 三个 delta 的 MODIFIED/ADDED Requirement 整段替换，archive sync 时落入常驻 spec；**新增**——`health-check`「归档 commit 前置校验体检 findings」（delta ADDED，archive sync 时新建）；**退役**——全目录 grep 无其他指向已删 Plan 四档或本 change 旧口径的残留（`根治虚假完成声明|判卷器重入哨兵|体检-2026-12` 零命中），无整条 Requirement 需退役。
 - [x] 5.10 `check:outdated`：跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化所报 LAG，复跑至 SUMMARY 归零。验证: `pnpm check:outdated`
   - 完成记录：所报 LAG（cargo `sync_wrapper 1.0.2 → 1.0.3`、`memchr 2.8.3 → 2.8.4`，均传递依赖 patch 位）已 `cargo update -p` 逐一消化，`cargo check --workspace --all-targets` exit 0 验证无回归，复跑 SUMMARY: 0 LAG。
+
+## 6. 补修（grilling 2026-12-05，`补修并入本change` / `补修新节`）
+
+- [ ] 6.1 `考古维不占圈号`：`scripts/check_tasks.py` 维度常量拆为「圈号五维」与「语义考古维（两态通用）」两组，体检类 findings 判卷两态均要求语义考古维标题行（apply=①-④+考古维，archive=①-⑤+考古维）；防漂移单测改 grep health-check spec「语义考古维」scenario；`scripts/check_archive_findings.py` 的维度文案与单测随常量同步。验证: `pnpm check`
+- [ ] 6.2 `reviewer模板补全`：`.github/agents/reviewer.agent.md` 的 findings 格式补 `state: apply|archive` 字段说明、体检类任务逐维标题行指引、报告写 change 目录绝对路径一句。验证: `grep -c "state:" .github/agents/reviewer.agent.md`
+- [ ] 6.3 `打勾时序LL` + `只读边界LL`：`openspec/specs/lessons-learned/workflow.md` 新增两条——"打勾 MUST 在 reviewer findings approved 落档之后（时序不可门禁化，判卷器只查终态）"附复发实例 task 5.7/5.9/5.10/5.1；"体检发现 MUST NOT 当场修复，等人工点名"附复发实例 `scripts/README.md` 聚合命令句 minor；`INDEX.md` 同轮登记。验证: `pnpm check:md`
+- [ ] 6.4 `双管道并存`：health-check delta 的「三级去重与归属一处」口径正文补一句——`.findings/`（判卷证据）与 `Plan/体检-*.md`（待点名清单）并存非二选一。验证: `pnpm check:md`
+- [ ] 6.5 `delta口径同步`：`specs/project-governance/spec.md` 与 `specs/health-check/spec.md` 两 delta 的维度口径句由"①-④/①-⑤"改为"圈号五维 + 语义考古维（两态通用）"，与 6.1 改后的判卷器口径一致。验证: `pnpm check:md`
+- [ ] 6.6 `旧findings不豁免`：按 6.1 新口径重跑 apply 态体检 r3（四维 + 语义考古维逐维结论），结论落 `.findings/task-5.6-r3.md`，旧 r2 不享时间豁免。验证: `pnpm check:tasks`
+- [ ] 6.7 `check:outdated`：补修改动落地后复跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化所报 LAG 至 SUMMARY 归零。验证: `pnpm check:outdated`
