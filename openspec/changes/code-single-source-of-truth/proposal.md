@@ -112,3 +112,6 @@ spec 与文档已膨胀到无法承担支撑工作：`openspec/specs/` 共 6395 
 - `agent定义删`：git rm worker.agent.md/reviewer.agent.md（Q30）。
 - `三态时效删`：删 config.yaml apply/archive 两条三态时效 guidance + check_proposal 锚点判定（Q31）。
 - `change命名`：code-single-source-of-truth，走一次 OpenSpec change（Q4+Q19）。
+- `闸门收窄列表判据`：FILE LISTING 只拦"反引号路径开头的列表项"与 Layout 标题；散文中部提路径的列表行（规则/复发检测句）与 lessons-learned 账本整体豁免——账本条目点名文件是设计（apply 中发现原正则误伤 79 行账本/规则句）。
+- `archive冻结链接不检`：check_md.py 不再解析 archive 内文档的相对链接——archive 是冻结历史，其链接的活文件日后删除不得回溯打红（apply 中发现 archive proposal 链向被删 spec 即红且不可修）。
+- `教学式mypy_pyright失实`：教学式元规则原写"Python 全量 type hints 过 mypy/pyright"，经 grep 全仓 CI/配置证实工具链无 mypy/pyright（失实复述），删工具名只留"完整静态类型标注"决策规则；教学式元规则本体去留下轮。

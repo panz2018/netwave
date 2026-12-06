@@ -21,10 +21,10 @@ CONTRIBUTING MUST NOT 列文件清单或 `## Layout` 式结构段，只留一行
 
 #### Scenario: README 文件列表即红
 
-- **WHEN** `scripts/check_md.py` 扫到 README/CONTRIBUTING/specs 的代码块外列表行
-  含带扩展名的文件路径，或出现 `## Layout` 式结构标题
-- **THEN** `pnpm check:md` 失败并指明文件行号；`Plan/` 与 `openspec/changes/archive/`
-  豁免
+- **WHEN** `scripts/check_md.py` 扫到 README/CONTRIBUTING/specs 的代码块外列表项
+  以带扩展名的反引号文件路径开头，或出现 `## Layout` 式结构标题
+- **THEN** `pnpm check:md` 失败并指明文件行号；`Plan/`、`openspec/changes/archive/`
+  与 lessons-learned 账本豁免；散文列表行中部提及路径（规则/复发检测句）不算枚举
 
 #### Scenario: 命令内嵌路径不算复述
 
