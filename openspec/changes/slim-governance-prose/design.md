@@ -58,11 +58,20 @@
 无行数指标：满足判据的删，不满足的留。孤儿索引行（INDEX 有行、分片正文已被
 此前 change 删过）按同判据一并清。
 
-### LL→去向映射表（apply 期逐条填，propose 期为空）
+### LL→去向映射表（apply 定稿，2026-12-06）
 
-| LL  | 判据 | 去向（spec 锚点 / 闸门命令+单测用例名 / 废止） | 证据 |
-| --- | ---- | ---------------------------------------------- | ---- |
-|     |      |                                                |      |
+| LL     | 判据 | 去向（spec 锚点 / 闸门命令+单测用例名 / 废止）                                          | 证据                                                                                                                                        |
+| ------ | ---- | --------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| LL-106 | 1+2  | governance spec「元规则 语言分区机器闸门」+ `scripts/check_comments.py`                 | 单测 `test_cjk_in_run_step_body_is_red`（test_check_comments.py）                                                                           |
+| LL-110 | 1+2  | governance spec「元规则 决定捕获进 change」+ `scripts/check_proposal.py`                | 单测 `test_decision_section_missing_is_error` 等 7 例（test_check_proposal.py）                                                             |
+| LL-116 | 1    | governance spec「元规则 治理脚本覆盖率确定性」（细节已在正文，无缺口需并）+ CI 干净检出 | 该 Requirement 正文含同名反例锚点，覆盖度逐点比对无缺                                                                                       |
+| LL-117 | 2    | `scripts/check_proposal.py` 基线推导                                                    | 单测 `test_change_baseline_uses_first_commit_parent` 等 5 例（test_check_proposal.py）                                                      |
+| LL-120 | 2    | `scripts/check_tasks.py` 极大命令集去重（自身跳过）                                     | 单测 `test_self_check_command_skipped_without_error`、`test_maximal_commands_drops_covered_and_keeps_first_of_equal`（test_check_tasks.py） |
+
+不退役留档（判据不成立，防下轮重复评估）：LL-032（无专属闸门单测，降级
+"待落门禁"）；LL-072（铁律一 rationale 本体，非复述）；LL-121（被 governance
+spec「代码为唯一真相源」正文指名，断链风险）；LL-010/LL-104/LL-115（有入站
+引用，删行断链）。
 
 ## AGENTS.md 判据驱动豁免
 
