@@ -98,3 +98,4 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-119 | workflow   | 交付/全绿声明须当场给可复跑命令背书，跑不出即写未实施：禁凭空声明                                                    |
 | LL-120 | workflow   | 任务 `验证:` 命令禁填提交钩子自身/其祖先（如 `pnpm check:tasks`），否则判卷器复跑自己递归卡死                        |
 | LL-121 | docs       | 散文抄机器拥有的清单（锚点枚举/覆盖率范围/报告清单）必漂移，只留指向真相源的指针不抄枚举                             |
+| LL-122 | workflow   | openspec delta 不能删/改 Scenario（omits/present-in-both），此类改动走 sync 直改主 spec，改前 grep 锚点零入链        |

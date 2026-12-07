@@ -97,3 +97,7 @@ lessons-learned 账本复述已落成闸门的规则。近十四天改动最频�
 - `一进一出预算`：新增 Requirement MUST 同时申报收缩或退役一条既有条目或写明净增理由；落点并入「元规则 规则生命周期」，范围限 governance spec 与 lessons-learned 账本新增。
 - `判据驱动豁免`：有明文判据的批量治理动作 agent 直接执行不问人；无判据覆盖的语义决策（改铁律、改公开 API、改数据布局、许可变更、删未完成任务）仍问人。
 - `proposal税不动`：proposal 四节必填与任务行 `验证:` 要求本轮不放宽。
+- `delta形态入账本`：openspec delta 的 Scenario 限制与"sync 直改主 spec"处理法
+  写入 lessons-learned 账本（workflow 分片新条目 + INDEX 同步），使后续 change
+  起草时先扫 INDEX 即知，不再每次靠对话口头重申"不支持改名/删场景"（用户原话
+  "补充一个任务就是把openspec的修改方式写入spec或者文档中的方案，省得每次都说不支持"）。

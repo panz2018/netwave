@@ -20,6 +20,7 @@
 
 - [ ] 4.1 `退役agent操刀`：sync 期直改主 spec（不进 delta，删旧 Scenario「未经确认不得退役」），「账本条目退役」执行主体改为 agent 按三判据自主执行加 design.md 留痕，删"人逐条确认""批量标签不构成确认"口径；改前 grep 确认该 Scenario 锚点零入链 验证: `grep -q '自主执行' openspec/specs/lessons-learned/spec.md`
 - [ ] 4.2 `单测即退役证据`：sync 期直改主 spec，判据 2 的证据接受覆盖该规则的既有闸门单测用例名 验证: `grep -q '单测用例名' openspec/specs/lessons-learned/spec.md`
+- [x] 4.3 `delta形态入账本`：把 openspec delta 的 Scenario 限制（MODIFIED 禁丢既有场景标题、同名 REMOVED+ADDED 被拒）与"sync/归档期直改主 spec 不进 delta"处理法（先例 `2026-11-29` §2）登记为 lessons-learned workflow 分片新条目并同步 INDEX.md 一行 验证: `grep -q 'LL-122' openspec/specs/lessons-learned/INDEX.md`
 
 ## 5. 账本退役执行
 

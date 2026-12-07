@@ -474,3 +474,23 @@
 - 复发检测：提交/apply 末尾 `check:tasks` 运行时长异常（远超全量 check）
   或出现嵌套 `check_tasks.py` 进程，即本条复发——查 tasks.md 验证命令是否
   含 `check:tasks`/`check_tasks.py`。
+
+### LL-122 openspec delta 不能删/改 Scenario，此类改动走 sync 直改主 spec
+
+- 犯过：`slim-governance-prose` 起草时想用 delta 删闸门类元规则里复述脚本的
+  Scenario，`openspec validate`（strict 与非 strict 同口径）报红
+  `omits scenario(s)...still has`；改用同名 REMOVED+ADDED 又被拒
+  `present in both ADDED and REMOVED`，两轮空转后被人工指回先例
+  （2026-12-06）。
+- 根因：openspec CLI 的 MODIFIED 是整块替换但强制保留主 spec 既有 Scenario
+  标题，且禁同名跨 ADDED/REMOVED——"保留 Requirement、删其 Scenario"在 delta
+  形态里无法表达；此前该限制只散在 archive 先例（`2026-11-29` §2、
+  `2026-11-28` 任务 5.7）与对话口头重申，未入账本，每次重新踩。
+- 规则：凡需删/改既有 Scenario（改名、收缩、退役契约换场景）的 spec 改动，
+  MUST NOT 塞进 delta——delta 不碰该 Requirement，改在 sync/归档期直改主
+  spec；tasks.md 登记该任务行，改前 MUST grep 全仓活文档确认被删/改名 Scenario
+  的锚点零入链，改后跑 `pnpm check:md`。纯新增 Scenario 或只改正文不碰既有
+  场景标题者仍走 MODIFIED delta。
+- 复发检测：起草 specs delta 时 validate 报红 `omits scenario(s)...` 或
+  `present in both ADDED and REMOVED`，即本条场景——改走 sync 直改，
+  不再试第三种 delta 形态。
