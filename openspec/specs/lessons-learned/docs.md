@@ -61,23 +61,6 @@
   `阶段N`/`stage N`/`phase-N`/`phase N` 于全仓 Markdown（零豁免）即红；"方案[一二三]"
   式讨论代号与无意义日期戳未门禁化，靠 review Standards 轴对照
 
-### LL-106 英文区文件禁写中文（含报错文案与 CI 步骤体）
-
-- 犯过：change `drain-stray-profraw-in-tests` 把 profraw 清扫的报错文案写成
-  中文，落进 `scripts/tests/conftest.py`、`python/conftest.py`、
-  `typescript/test/global-drain-profraw.ts` 与 `ci.yml` 六处步骤体共 18 行
-  （人工纠正"为什么在英文中混着中文"）；写代码时只想着"报错要看得懂"，
-  没有回看语言约定
-- 规则：语言约定正文见 governance spec「元规则 优先级与单一真相源」末段——
-  代码、代码内文档（rustdoc/docstring/JSDoc）、配置文件与 CI 步骤体属英文区，
-  **报错文案与 stderr 输出同样算代码**，不因"给人读"而豁免；中文只出现在
-  `openspec/` 工件与 `Plan/` 规划文档。写含用户可见字符串的代码前先判该文件
-  属哪个区
-- 复发检测：已落闸门 `scripts/check_comments.py`（CJK 正则逐行扫全仓源码与
-  `ci.yml`，英文区文件出现 CJK 即红；豁免闸门自身源码 `scripts/check_*.py`
-  与自测 `scripts/tests/` 里作为被禁词模式的中文字面量，以及中文区
-  `openspec/`、`Plan/`），已接入 `pnpm check:meta`
-
 ### LL-121 散文抄机器拥有的清单必漂移，只留指针不抄枚举
 
 - 犯过：散文复述机器工件拥有的清单，机器清单一变散文即烂——本会话现场抓到

@@ -416,20 +416,3 @@
   列其 Registered Targets 实证拼写再映射
 - 复发检测：CI x86_64 格 wasm rust 覆盖率链 exit 0；review 见 `--march=`/
   `--target=` 取 rustc host 段者核对是否已映射 x86_64→x86-64
-
-### LL-116 治理脚本覆盖率依赖 gitignored 工作树残留，本地绿干净检出红
-
-- 犯过：`scripts/check_dead_paths.py` 第 97 行 `if not path.is_file(): continue`
-  只在 rglob 扫到"名字像代码实为目录"时执行；本地有 gitignored 的 vitest 残留
-  （`typescript/.vitest/attachments/failure-screenshots/` 下名为 `*.test.ts` 的
-  **目录**）故本地 `pnpm check` 覆盖率 100%，CI `actions/checkout` 全新检出无此
-  残留 → 该行永不执行 → 99% → `fail_under=100` 红（浅克隆 init 分支复现）。
-  同日同脚本另一次：把构建生成物（coverage/、values.generated.mjs）
-  判死路径，同根=依赖仅本地存在的产物（同族 LL-115）
-- 规则：治理脚本每行的存在性测试 MUST 在 `tmp_path` 里自建输入（文件/目录/git 状态），
-  MUST NOT 靠工作树 gitignored 残留触发；往 spec/文档塞示例路径 MUST 用已提交文件，
-  不能选 gitignored 生成物。机器闸门见 governance spec「元规则 文档引用有效性机器闸门」
-  的 allowlist generated 类；覆盖率确定性见「元规则 治理脚本覆盖率确定性」
-- 复发检测：`git clone --depth 1 --branch <br> . /tmp/x && cd /tmp/x && pnpm check`
-  exit 0——本地工作树永远有残留，只有干净克隆能暴露；改治理脚本后 review 核对新增行
-  是否由 tmp_path fixture 触发而非工作树状态

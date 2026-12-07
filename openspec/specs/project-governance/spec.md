@@ -726,86 +726,30 @@ Prior art 至少一条非空条目且含 URL、仓库内文件路径或「无现
 
 ### Requirement: 元规则 apply guidance 收尾覆盖门禁
 
-`openspec/config.yaml` 的 `operations.apply.guidance` 每条 MUST 携带一个
-锚点词（该条的机器可查标识）。在途 change（`openspec/changes/<name>/`，
-不含 `archive/`）的 `tasks.md` MUST 逐条覆盖全部 guidance 锚点：每条锚点
-至少出现在一个打勾任务行（`- [ ]` 或 `- [x]`）中。判定只查存在性、不数
-次数——锚点在正文其他位置重复出现不影响判定；散文行（非打勾任务行）含
-锚点不算覆盖。人工裁决跳过某条 guidance 时，MUST 写成打勾任务行并含该
-锚点、"跳过"字样与 ISO 日期（`YYYY-MM-DD`），此为合法出口——闸门只拦
-静默漏抄，不推翻人工裁决。本规则 MUST 门禁化：`scripts/check_proposal.py`
-（命令 `pnpm check:meta`）执行上述校验，缺哪条锚点即红并指名该条；
-已归档 change 不回溯校验——历史不改写。无在途 change 时视为通过。
+`openspec/config.yaml` 的 `operations.apply.guidance` 每条 MUST 携带一个锚点词，
+在途 change 的 `tasks.md` MUST 逐条覆盖全部锚点。本规则由 `scripts/check_proposal.py`
+（命令 `pnpm check:meta`）强制：锚点提取、存在性判定、明示跳过出口、归档不回溯
+等细节以该脚本实现为唯一真相源，本 spec 不重述。存在理由：防 apply 收尾静默漏抄
+某条 guidance。
 
-#### Scenario: 静默漏抄即红
+#### Scenario: 缺锚点即红
 
-- **WHEN** 在途 change 的 `tasks.md` 没有任何打勾任务行含某条 guidance
-  的锚点词
-- **THEN** `pnpm check:meta` 失败（`scripts/check_proposal.py` 命中报告，
-  `::error::` 指明 change 名与缺失的锚点词）
-
-#### Scenario: 明示跳过合法
-
-- **WHEN** `tasks.md` 某打勾任务行同时含某锚点、"跳过"字样与 ISO 日期
-  （如 `- [ ] 7.3 check:outdated：经人工裁决跳过（2026-11-16）`）
-- **THEN** `pnpm check:meta` 通过——该条视为已覆盖，裁决留痕在任务行内
-
-#### Scenario: 散文提及不算覆盖
-
-- **WHEN** 某锚点词只出现在 `tasks.md` 的非打勾行（标题、说明散文、
-  Workflow follow-up 圆点）
-- **THEN** `pnpm check:meta` 失败——覆盖判定只认打勾任务行
-
-#### Scenario: 多次提及不加分也不报错
-
-- **WHEN** 同一锚点在打勾任务行出现多次（一条 guidance 拆成多条任务，
-  或锚点词在别处被顺带提及）
-- **THEN** `pnpm check:meta` 通过——判定为存在性，非计数相等
-
-#### Scenario: 归档不回溯锚点校验
-
-- **WHEN** change 归档进 `openspec/changes/archive/`
-- **THEN** 其 `tasks.md` 退出扫描范围，闸门不因旧文件缺锚点任务而红
+- **WHEN** 在途 change 的 `tasks.md` 无任何打勾任务行含某条 guidance 锚点
+- **THEN** `pnpm check:meta` 失败并指名缺失锚点——判定口径见 `scripts/check_proposal.py`
 
 ### Requirement: 元规则 决定捕获进 change
 
 讨论中拍板的每个决定 MUST 当场写入在途 change（`openspec/changes/<name>/`，
-不含 `archive/`）的 `proposal.md` 之 `## 已定裁决` 段，逐条以反引号包裹的
-关键词标识；该段 MUST 存在且非空。每个关键词 MUST 在 `tasks.md` 至少有一个
-含同关键词的任务行，使决定具备 apply 执行载体。本规则 MUST 门禁化于
-`scripts/check_proposal.py`（命令 `pnpm check:meta`），缺则红并指名缺的关键词；
-已归档 change 不回溯校验。本规则取代旧裁决"琐碎文档修复直接改、不新开 change"。
+不含 `archive/`）的 `proposal.md` 之 `## 已定裁决` 段（反引号关键词），且每个
+关键词 MUST 在 `tasks.md` 有含同关键词的任务载体行。本规则由
+`scripts/check_proposal.py`（命令 `pnpm check:meta`）强制：段非空、关键词-载体
+匹配、apply 中途追加复查、归档不回溯等细节以该脚本实现为唯一真相源，本 spec
+不重述。本条取代旧裁决"琐碎文档修复直接改、不新开 change"。
 
 #### Scenario: 决定无任务载体即红
 
-- **WHEN** 在途 change 的 `proposal.md` 某关键词在 `tasks.md` 没有任何含
-  同关键词的任务行
-- **THEN** `pnpm check:meta` 失败（`scripts/check_proposal.py` 命中报告，
-  `::error::` 指明 change 名与缺载体的关键词）
-
-#### Scenario: 已定裁决段缺失或空即红
-
-- **WHEN** 在途 change 的 `proposal.md` 没有 `## 已定裁决` 段，或该段无任何
-  反引号关键词条目
-- **THEN** `pnpm check:meta` 失败——该段必须存在且非空，不设"写无"出口
-
-#### Scenario: 扩容或新开合法
-
-- **WHEN** 决定与当前在途 change 不同主题域，或当前无在途 change
-- **THEN** 先尝试扩容当前 change；不强塞，塞不下则新开 change 承载——两种落笔
-  方式均合法，闸门只要求最终每个关键词在其所属 change 内有任务载体
-
-#### Scenario: apply 中途追加决定
-
-- **WHEN** apply 进行中拍板了新决定
-- **THEN** 当场追加进 `## 已定裁决` 段并补对应任务行；收尾复查每个关键词任务
-  已打勾，未打勾即红——防迟到决定蒸发
-
-#### Scenario: 归档不回溯决定捕获
-
-- **WHEN** change 归档进 `openspec/changes/archive/`
-- **THEN** 其 `proposal.md`/`tasks.md` 退出扫描范围，闸门不因旧文件缺已定裁决
-  段而红——历史不改写
+- **WHEN** `## 已定裁决` 某关键词在 `tasks.md` 无含同关键词的任务行
+- **THEN** `pnpm check:meta` 失败并指名缺载体的关键词——判定口径见 `scripts/check_proposal.py`
 
 ### Requirement: 元规则 最小规则原则
 
@@ -837,139 +781,20 @@ change 的 Prior art，不入宪法正文。
 ### Requirement: 元规则 文档引用有效性机器闸门
 
 文档与代码注释里的路径/命令引用 MUST 由机器判定有效性，MUST NOT 采信 agent 的
-"已 grep 确认"散文。闸门分两层，均接进 `pnpm check:meta`（命令唯一定义处为根
-`package.json`）：
-
-- **常驻层** `scripts/check_dead_paths.py`：与任何 change 无关，每次 `pnpm check`
-  必跑。扫描域为现行态文档（`openspec/specs/`、各 README、`CONTRIBUTING.md`）与
-  代码注释中的路径 token。被检 token MUST 以真实文件扩展名结尾（`.rs`/`.py`/`.ts`/
-  `.mjs`/`.json`/`.md`/`.toml`/`.yaml` 等）——裸目录泛指（`dist/`、`src/`、`tests/`
-  这类只表"某类目录"概念、不指向具体文件者）MUST NOT 被检，否则误红。判据按文档性质二分：
-  - **现行态文档与代码注释**：路径不存在即红——这些文本陈述当前现实。
-  - **`Plan/`**：路径不存在且 git 历史（`git log --diff-filter=A`）里出现过即红
-    （过时残留）；从未出现过则放行（未来计划文件）。
-  - **lessons-learned 账本**（`openspec/specs/lessons-learned/`）MUST NOT 被检——
-    账本按设计引用违规旧路径作反面证据，扫描等于销毁证据（与 `check_md.py` DECISION TAG
-    的账本豁免、review 三轴的账本考古豁免同口径）。
-  - 例外只收三类：外部仓库路径、构建生成物、spec 有意描述的未来文件（`planned`）。
-    MUST 登记在 `scripts/dead_paths_allowlist.txt`，一行一条附理由；缺理由即红。
-  - 相对路径判存在时 MUST 依次尝试仓库根、文件所在目录、最近的含 `package.json` 或
-    `Cargo.toml` 的祖先目录——包内/crate 内相对路径（如 `browser/dist/values.generated.mjs`、
-    `core/scripts/dump.rs`）真实存在，不解析即误红。
-- **apply 层** `scripts/check_proposal.py`：`旧名清零` 锚点的退役清单（改名/移动/删除的
-  文件路径、这些路径的 basename（仅当该 basename 在全仓历史中唯一对应被改名者）、
-  `package.json` script 键差集、`Cargo.toml` features/members 键差集）与 `引用归位`
-  锚点的搬动文件清单（改名/移动/删除的文件路径）MUST 由脚本从本次 diff 推导。
-  MUST NOT 由 agent 手写清单。打勾项由脚本自己全仓 grep
-  判卷（扫描域含 `Plan/` 与代码注释，排除 `openspec/changes/archive/`、
-  `target*`、`dist`、`node_modules`、`.venv`、`coverage`），命中即红并报文件+行号。
-
-  该 diff 的基线 MUST 是「本 change 首次提交的前一个 commit」，MUST NOT 是 `HEAD`——
-  基线取 `HEAD` 时改动一旦 commit，工作区变干净、diff 报空，已提交的改名/删除全部漏检
-  （门禁"看不见却显示通过"）。基线由脚本机器推导：取本 change 目录
-  （`openspec/changes/<name>/*`）首次提交的前一个 commit；改名识别 MUST 显式开启
-  （`-M`），不依赖各人 git 配置。change 目录尚无任何提交（纯起草期）或基线推导失败
-  （如 CI 浅克隆取不到历史、目录已归档移入 `archive/`）时 MUST 回退 `HEAD`，且回退
-  MUST 向 stderr 出声说明「已提交改动不在核对范围内」，MUST NOT 静默。
-
-  清单 MUST 先由脚本算出再判卷：清单非空时，收尾任务申报「不适用」MUST 即红——
-  MUST NOT 存在"写一句不适用就让门禁闭嘴"的自报出口；清单为空时该任务无需申报即放行。
-
-容差：存在性与退出码闸门，无数值阈值；扫描域排除表与 `scripts/check_md.py` 的
-跳过目录口径一致，不另立一套。
-
-#### Scenario: 已提交的改名删除仍被核对
-
-- **WHEN** 某 change 在 apply 期已 commit 了文件改名/删除，工作区干净，收尾跑
-  `scripts/check_proposal.py`
-- **THEN** 闸门仍以「本 change 首提交父」为基线推导出该改名/删除路径并核对清单——
-  改动 commit 后门禁不失效
-
-#### Scenario: 清单非空却申报不适用即红
-
-- **WHEN** 机器清单非空（本 change 确有改名/移动/删除的文件），而收尾任务行申报「不适用」
-- **THEN** `pnpm check:meta` 非零退出——不存在"写不适用即放行"的自报出口
-
-#### Scenario: 基线推不出时回退并出声
-
-- **WHEN** 脚本无法定位本 change 首提交（纯起草期无提交、CI 浅克隆取不到历史、或目录
-  已归档）
-- **THEN** 回退以 `HEAD` 为基线，且向 stderr 打印一行说明已提交改动不在核对范围内——
-  回退不静默，避免把失明重新放回而无人知
+"已 grep 确认"散文。两层闸门接进 `pnpm check:meta`（命令唯一定义处为根
+`package.json`）：常驻层 `scripts/check_dead_paths.py`（每次 `pnpm check` 必跑）
+与 apply 层 `scripts/check_proposal.py`（退役清单/搬动文件清单从 diff 机器推导
+并自判卷）。扫描域、被检 token 形态、例外三类与 allowlist、基线推导与回退出声
+等判定细节，以两脚本实现为唯一真相源，本 spec 不重述。容差：存在性与退出码
+闸门，无数值阈值。存在理由：把"漏报死引用"从 agent 自报改为机器判卷，agent
+少写或不写清单都无法绕过。
 
 #### Scenario: 现行态文档死路径即红
 
-- **WHEN** `openspec/specs/` 或某 README 的正文出现一个以真实扩展名结尾、当前不存在
-  且从未在 git 历史出现过的路径 token
-- **THEN** `pnpm check:meta` 非零退出并报该文件与行号——写错的路径不因"从未存在"而放行
-
-#### Scenario: Plan 里的未来路径放行
-
-- **WHEN** `Plan/` 某文档提到一个当前不存在、git 历史里也从未出现过的路径
-- **THEN** `pnpm check:meta` 通过——计划中待创建的文件不是死引用
-
-#### Scenario: Plan 里的过时路径即红
-
-- **WHEN** `Plan/` 某文档把一个 git 历史里存在过、现已消失的路径当现行事实提及
-- **THEN** `pnpm check:meta` 非零退出并报该文件与行号——计划文档不豁免过时残留
-
-#### Scenario: 账本证据引用豁免
-
-- **WHEN** `openspec/specs/lessons-learned/` 某账本条目引用一个已退役的旧路径作反面证据
-- **THEN** `pnpm check:meta` 不报错——账本扫描域整体豁免，改了等于销毁违规证据
-
-#### Scenario: 裸目录泛指不检
-
-- **WHEN** 现行态文档出现 `dist/`、`src/`、`tests/` 这类只表目录类别概念、不以真实
-  文件扩展名结尾的裸目录 token
-- **THEN** `pnpm check:meta` 不因此报错——被检 token MUST 以文件扩展名结尾，
-  目录泛指无具体指向不作判定
-
-#### Scenario: 同名活文件不误红
-
-- **WHEN** 某退役路径的 basename 在仓库里仍有同名活文件（如 `publish_shell.mjs`
-  住在 `browser/scripts/`）
-- **THEN** 闸门不因该同名活文件报错——只有全路径或唯一 basename 才是有效信号
-
-#### Scenario: 非唯一 basename 不查短名
-
-- **WHEN** 某被改名文件的旧 basename 是通用名（`spec.md`、`test.sh` 这类在历史上
-  对应过多个不同文件者）
-- **THEN** apply 层不查该短名——避免同名活文件造成假红
-
-#### Scenario: 消失的 script 键被机器列出
-
-- **WHEN** 本次 diff 从某 `package.json` 删除了一个 script 键，而某活文件仍提及该键名
-- **THEN** `pnpm check:meta` 非零退出并报该文件行号——裸符号退役不依赖 agent 申报
-
-#### Scenario: 漏报不再可能
-
-- **WHEN** agent 在 tasks.md 的 `旧名清零` 项里少写或漏写退役路径，随后打勾
-- **THEN** `pnpm check:meta` 仍非零退出——退役清单由脚本从 diff 推导，与 agent 写了
-  什么无关
-
-#### Scenario: allowlist 缺理由即红
-
-- **WHEN** `scripts/dead_paths_allowlist.txt` 某行没有理由说明，或所登记项不属于
-  外部仓库路径/构建生成物/spec 有意描述的未来文件三类
-- **THEN** `pnpm check:meta` 非零退出——例外清单不是"暂时不想修"的收纳处
-
-#### Scenario: crate 内相对路径不误红
-
-- **WHEN** 某 rust 代码注释引用一个 crate 内相对路径（如 `core/scripts/dump.rs` 的
-  注释以 crate 内相对形式 scripts/dump.rs 引用），该文件相对其 `Cargo.toml` 祖先真实存在
-- **THEN** `pnpm check:meta` 不报错——相对路径按最近的 `package.json`/`Cargo.toml` 祖先解析
-
-#### Scenario: spec 描述的未来文件经 allowlist 放行
-
-- **WHEN** live spec 引用一个尚未立项或尚未生成、但已在 allowlist 登记为 `planned`/
-  `generated` 并附理由的路径（如 `oracle/gen_golden.py`）
-- **THEN** `pnpm check:meta` 不报错——有意描述的未来态不是过时残留
-
-#### Scenario: 归档历史不追溯
-
-- **WHEN** `openspec/changes/archive/` 内的文档含已退役路径
-- **THEN** 两层闸门均不报错——冻结历史是既成证据，扫描域排除该目录
+- **WHEN** `openspec/specs/` 或某 README 出现以真实扩展名结尾、当前不存在且
+  git 历史从未出现的路径 token
+- **THEN** `pnpm check:meta` 非零退出并报文件行号——扫描域与例外口径见
+  `scripts/check_dead_paths.py`
 
 ### Requirement: 元规则 治理脚本覆盖率确定性
 
@@ -1062,56 +887,31 @@ change 的 Prior art，不入宪法正文。
 ### Requirement: 元规则 打勾须机器证据
 
 每个 OpenSpec 任务的"打勾"（`tasks.md` 里 `- [x]`）MUST 由确定性命令的退出码
-承担核验，使"声称完成"与"实际完成"分离；核验链 MUST NOT 终止于任何 LLM 的自报。
-`tasks.md` 每个任务行 MUST 带 `验证:` 字段且值为可复跑命令，`验证: none` 不被接受。
-本规则 MUST 门禁化于 `scripts/check_tasks.py`（pre-commit 与 apply 末尾跑，
-MUST NOT 进 CI）：复跑每个已勾任务的极大验证命令，退出码非零即红；并检查 change
-目录无孤儿文件。核验 MUST NOT 要求 worker/reviewer 双代理或 findings 文件——
-裁判是脚本而非子代理。门禁只查在途 change，MUST NOT 回溯 `archive/`。
+承担核验，核验链 MUST NOT 终止于任何 LLM 自报；`tasks.md` 每个任务行 MUST 带
+`验证:` 字段且值为可复跑命令，`验证: none` 不被接受。本规则由
+`scripts/check_tasks.py`（pre-commit 与 apply 末尾跑，MUST NOT 进 CI）与
+`scripts/check_proposal.py` 强制：复跑口径、去重、验证字段判定、不回溯归档等
+细节以两脚本实现为唯一真相源，本 spec 不重述。裁判是脚本而非子代理。存在理由：
+分离"声称完成"与"实际完成"。
 
 #### Scenario: 复跑退出码非零即红
 
-- **WHEN** `check_tasks.py` 复跑某 `- [x]` 任务的极大验证命令，退出码非零
-- **THEN** 该闸门失败——打勾不成立，任务须回退为 `- [ ]` 并修复
-
-#### Scenario: 验证命令为 none 即红
-
-- **WHEN** 在途 change 的 `tasks.md` 某任务行写 `验证: none`
-- **THEN** `check_tasks.py` 与 `check_proposal.py` 失败并指明任务行——判定型
-  任务须改写为可复跑的产物存在性/逐维计数命令
-
-#### Scenario: 任务行缺验证字段即红
-
-- **WHEN** 在途 change 的 `tasks.md` 某任务行无 `验证: \`<命令>\`` 字段
-- **THEN** `scripts/check_proposal.py` 失败并指明缺字段的任务行
-
-#### Scenario: 嵌套命令只跑一遍
-
-- **WHEN** 同一 change 的 tasks.md 同时有验证 `pnpm check` 与验证 `pnpm check:meta`
-  的已勾任务
-- **THEN** `check_tasks.py` 只跑 `pnpm check` 一遍（`check:meta` 被其覆盖而删除），
-  MUST NOT 先跑 `check:meta` 再在 `check` 内重复跑它
-
-#### Scenario: 验证命令指向判卷器自身时跳过不递归
-
-- **WHEN** 某已勾任务的 `验证:` 命令是 `pnpm check:tasks` 或
-  `python3 scripts/check_tasks.py`
-- **THEN** `check_tasks.py` 从待跑列表中去重跳过该命令，不报错、不复跑自己
-
-#### Scenario: 不回溯已归档 change
-
-- **WHEN** `check_tasks.py` 扫描 change 目录
-- **THEN** 只判 `openspec/changes/` 下在途 change，`archive/` 内历史任务的
-  `验证: none` 与旧口径 MUST NOT 使闸门变红
+- **WHEN** `check_tasks.py` 复跑某 `- [x]` 任务的验证命令，退出码非零
+- **THEN** 该闸门失败——打勾不成立，任务回退 `- [ ]`；判定口径见 `scripts/check_tasks.py`
 
 ### Requirement: 元规则 规则生命周期
 
-每条规则从诞生到退出 MUST 走归层路由与退役判据，防止规则堆只增不减：
+每条规则从诞生到退出 MUST 走归层路由、净增预算与退役判据，防止规则堆只增不减：
 
 - **归层路由**（新增规则先定落点，单一正文）：跨端产品契约→本 spec 铁律段；
   文档/流程/法务元约束→本 spec 元规则段；能力专属契约→对应能力 spec；
   环境坑、实现决策、人工纠正→lessons-learned 账本；agent 行为准则→
   `AGENTS.md`（只放准则句与指针）。写规则前先查既有覆盖，禁就近塞入。
+- **净增预算**：向本 spec 或 lessons-learned 账本新增一条 Requirement/条目时，
+  MUST 在同一 change 内同时申报收缩或退役一条既有条目，或在 proposal.md 写明
+  为何净增（无可合并对象的具体理由）。能力 spec（dependency-upgrade 等）随功能
+  净增不受本条约束。此预算由 review Standards 轴核查，不建脚本——数条数会诱导
+  为凑数乱改条目。
 - **退役判据**（满足任一即可退出，退出时正文内容不得蒸发）：① 被更高层
   规则完整覆盖（核对覆盖度，缺的细节先并入该高层规则 rationale）；② 被
   门禁/编译器/固化脚本承载（先证明违规样例变红）；③ 契约废止或一次性事实
@@ -1131,6 +931,12 @@ MUST NOT 进 CI）：复跑每个已勾任务的极大验证命令，退出码�
 - **THEN** 先按路由表确定唯一落点并核对既有覆盖；已覆盖只改指针，
   未覆盖才新增正文；落点与规则性质不符即 review 打回
 
+#### Scenario: 净增须附预算
+
+- **WHEN** 某 change 向本 spec 或账本新增一条 Requirement/条目
+- **THEN** 同一 change 内 MUST 有对应的收缩或退役动作，或 proposal.md 写明
+  无可合并对象的净增理由；两者皆无即 Standards 轴打回
+
 #### Scenario: 退役附证据与去向
 
 - **WHEN** 某条规则申请退役
@@ -1147,30 +953,12 @@ MUST NOT 进 CI）：复跑每个已勾任务的极大验证命令，退出码�
 ### Requirement: 元规则 语言分区机器闸门
 
 文档语言约定（代码/配置/CI 步骤体属英文区，中文只进 `openspec/` 与 `Plan/`）
-MUST 由 `scripts/check_comments.py`（命令 `pnpm check:meta`）机器强制：对扫描
-面内代码类后缀文件的**全部行**（不限注释行）检测 CJK 统一表意文字，命中即红；
-全角标点不属被禁字符；英文区不给任何散文豁免后门，仅门禁自身与自测白名单
-文件整文件豁免；`openspec/` 与 `Plan/` 属中文区，沿用既有豁免目录机制不扫。
-后缀集合与白名单判据以脚本实现为唯一真相源。
+MUST 由 `scripts/check_comments.py`（命令 `pnpm check:meta`）机器强制：对扫描面
+内代码类后缀文件全部行检测 CJK 统一表意文字，命中即红。后缀集合、白名单、豁免
+目录等判定细节以脚本实现为唯一真相源，本 spec 不重述。存在理由：语言分区靠
+散文约定必被绕过，只有字符级扫描能守住英文区。
 
 #### Scenario: 英文区文件出现中文即红
 
-- **WHEN** 扫描面内某代码类文件的任一行（含 CI 配置的 `run:` 步骤体等非
-  注释行）出现 CJK 统一表意文字，且该文件不在白名单内
-- **THEN** `pnpm check:meta` 失败，报告指明文件、行号与命中的具体字符
-
-#### Scenario: spec 标题引用不产生豁免
-
-- **WHEN** 英文区某行含 `「某标题」(specs/.../spec.md)` 形状的中文引用
-- **THEN** `pnpm check:meta` 对该行照常检测中文并报红——引用形状不再是豁免路径
-
-#### Scenario: 门禁自身与自测文件不误报
-
-- **WHEN** `scripts/check_md.py` 的 `STAGE_WORDS` 含中文匹配模式，或
-  `scripts/tests/` 下自测夹具含中文诱饵
-- **THEN** `pnpm check:meta` 通过——这些文件在门禁白名单内整文件豁免
-
-#### Scenario: 中文区目录不扫
-
-- **WHEN** `openspec/` 或 `Plan/` 下的 `.md`/`.yaml` 等文件含中文
-- **THEN** `pnpm check:meta` 不报错——中文区沿用既有豁免目录机制
+- **WHEN** 扫描面内某代码类文件任一行出现 CJK 字符且不在白名单
+- **THEN** `pnpm check:meta` 失败并报文件行号——扫描面与白名单口径见 `scripts/check_comments.py`

@@ -328,25 +328,6 @@
   而对应 `pnpm outdated`/`cargo`/`uv` 原始输出有变更行，即本条复发
   （同族 LL-083 取证、LL-093 口径漂移假绿、LL-099 穷举实测）
 
-### LL-110 讨论拍板的决定不写进 change 工件 = apply 看不见 = 永不落笔
-
-- 犯过：`Plan/体检-2026-11-15.md` 的 Q2/Q3/Q4 已在对话中拍板（文档修复方向、
-  归档体检跳过等），却因无 change 载体而悬空——apply 阶段只读 change 工件，
-  看不见散在 Plan/ 与对话里的决定，跨上下文后彻底丢失（2026-11-16）
-- 根因：把"拍板"当成对话里说完即生效的动作，实际决定只有落进在途 change 的
-  `proposal.md`/`tasks.md` 才进入 apply 执行视野；Plan/ 是未执行规划、无约束力
-  （LL-073），对话更会蒸发——决定停在二者即等于从未发生
-- 规则：会话内每拍板一条决定，当场写回在途 change（不含 `archive/`）
-  `proposal.md` 的 `## 已定裁决` 段，逐条以反引号关键词标识，并在 `tasks.md`
-  补含同关键词的任务行；无在途 change 承载先开 change，否则视为未拍板；
-  落不进当前 change 先尝试扩容、不强塞，塞不下则新开 change。本条取代旧裁决
-  "琐碎文档修复直接改、不新开 change"
-- 复发检测：由 `scripts/check_proposal.py` 机器强制——在途 change 的
-  `proposal.md` 须有非空 `## 已定裁决` 段，段内每个反引号关键词须在 `tasks.md`
-  有含同关键词的任务行，apply 收尾全勾态下载体任务亦须打勾，缺项即红并指名
-  关键词；`pnpm check:meta` 命中即本条复发（规则本体见 governance spec
-  「元规则 决定捕获进 change」）
-
 ### LL-113 改 config.yaml apply-guidance 锚点须跑全量 check，不能只跑门禁脚本
 
 - 犯过：给 `openspec/config.yaml` 的 `operations.apply.guidance` 加第 7 个锚点
@@ -402,22 +383,6 @@
   提交是否绕过钩子（`-n`）或钩子未装（`git config core.hooksPath` 为空）；
   新机器/新 agent 环境首次提交前核对 hooksPath 指向 `.githooks`
 
-### LL-117 门禁 diff 基线写死 HEAD，apply 期一 commit 收尾核对就静默失明
-
-- 犯过：`extract-node-bindings` apply 期多次 commit（WIP + 收尾）后跑 `引用归位`，
-  门禁 `check_proposal.py` 用 `git diff --name-status HEAD` 只比工作区与最近一次提交，
-  工作区已干净 → diff 报空 → 已提交的改名/删除全部漏检，门禁"看不见却显示通过"
-  （2026-11-29）
-- 根因：门禁把 diff 基线写死成 `HEAD`，等于假设"待核对改动全在未提交工作区"；但
-  apply 期本就多次 commit，收尾时 HEAD 已含本 change 的改动。规则正文自认此坑
-  （config.yaml 曾写「commit 后 git diff HEAD 变空，门禁无从核对」并要求「commit
-  之前跑」），但该约束在多次 commit 的现实流程下不可守
-- 规则：门禁 diff 基线 MUST 是「本 change 首次提交的前一个 commit」（机器推导：
-  `git log --reverse -- openspec/changes/<name>/*` 取首提交加 `^`），MUST NOT 是
-  `HEAD`；改名识别显式 `-M`；推不出基线时回退 HEAD 且向 stderr 出声，不静默
-- 复发检测：门禁报"清单为空/不适用放行"而 `git diff -M <本 change 首提交父>` 非空，
-  即本条复发——查基线是否又退回 HEAD
-
 ### LL-118 复述/执行前须能引用用户原话，否则视为指令不存在（凭空给用户加指令）
 
 - 犯过：用户点名"提交"，agent 干完后复述成"用户说继续，但不知道继续什么任务"再追问，
@@ -456,24 +421,6 @@
   MUST NOT 写成既成事实。
 - 复发检测：体检维度①（文档断言 vs 环境实测）命中即本条复发；review 时核对新增
   "已交付/全绿"字样是否附验证命令，未附即打回。
-
-### LL-120 任务验证命令 MUST NOT 是提交钩子自身或其祖先，否则复跑递归爆炸
-
-- 犯过：tasks.md 6.8 验证命令写 `pnpm check:tasks`，而 pre-commit 钩子正是
-  `check_tasks.py`——钩子复跑每个已勾任务的验证命令时撞上"复跑我自己"，
-  每层再全套重跑，提交卡死数分钟被人工叫停（2026-12-04）。
-- 根因：起草 tasks.md 时只按"这条任务该验什么"选命令，没核对所选命令与
-  判卷器（check_tasks.py）的调用关系；`验证:` 字段会被判卷器**执行**，
-  选它自己或含它的聚合入口（`pnpm check` 不含 check:tasks 但 `check:meta`
-  含 check_proposal——同族自指同理要查）即递归。
-- 规则：写 `验证:` 命令前 MUST 确认该命令不会（直接或间接）调用
-  `scripts/check_tasks.py`——判卷器自身、`pnpm check:tasks` 禁作验证命令；
-  载体/锚点类判定选 `pnpm check:meta`（判卷在 check_proposal.py，效果等价）。
-  已落闸门：判卷器对收集到的验证命令做极大命令集去重（自身跳过）——指向
-  `check_tasks.py`/`check:tasks` 的命令不执行，递归已机器封死。
-- 复发检测：提交/apply 末尾 `check:tasks` 运行时长异常（远超全量 check）
-  或出现嵌套 `check_tasks.py` 进程，即本条复发——查 tasks.md 验证命令是否
-  含 `check:tasks`/`check_tasks.py`。
 
 ### LL-122 openspec delta 不能删/改 Scenario，此类改动走 sync 直改主 spec
 
