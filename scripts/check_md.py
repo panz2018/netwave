@@ -23,7 +23,7 @@ Checks:
   archived proposals are historical; link the live spec instead. LL gate.
 - DECISION TAG: ephemeral decision numbers ("design D1", "（D2）") must
   not leak into live documents or TS sources — reference decisions by
-  their heading text instead. LL-033 gate. Archive is frozen history and
+  their heading text instead. Archive is frozen history and
   is exempt.
 - STAGE WORD: roadmap stage numbers (Chinese stage word + digit, English
   `stage N` / `phase-N` / `phase N`) must not appear in any Markdown —
@@ -237,6 +237,30 @@ def main() -> int:
                             cache[tgt] = headings(tgt)
                         if "#" + anchor not in cache[tgt]:
                             print(f"BAD ANCHOR   {f}:{i} [{text}]({target})")
+                            bad += 1
+    # The governance config file is prose carrying markdown links: its
+    # link targets and heading anchors resolve like any live document, reusing
+    # the same LINK/headings/slug logic. The markdown-only rules above (file
+    # listing, stage words, open-code-span) do not apply to YAML.
+    cfg = os.path.join(root, "openspec", "config.yaml")
+    if os.path.isfile(cfg):
+        with open(cfg, encoding="utf-8") as fh:
+            for i, line in enumerate(fh, 1):
+                for text, target in LINK.findall(line):
+                    if target.startswith("http"):
+                        continue
+                    path, _, anchor = target.partition("#")
+                    base = os.path.dirname(cfg)
+                    tgt = os.path.normpath(os.path.join(base, path)) if path else cfg
+                    if not os.path.exists(tgt):
+                        print(f"BROKEN FILE  {cfg}:{i} [{text}]({target})")
+                        bad += 1
+                        continue
+                    if anchor:
+                        if tgt not in cache:
+                            cache[tgt] = headings(tgt)
+                        if "#" + anchor not in cache[tgt]:
+                            print(f"BAD ANCHOR   {cfg}:{i} [{text}]({target})")
                             bad += 1
     print(f"checked {len(files)} files;", "OK" if bad == 0 else f"{bad} broken")
     return 1 if bad else 0

@@ -101,3 +101,36 @@ def test_archive_broken_link_exempt(tmp_path, capsys):
     )
     code, _ = _run(capsys, tmp_path)
     assert code == 0
+
+
+def test_config_yaml_bad_anchor_red(tmp_path, capsys):
+    # The governance config file's link targets and heading anchors resolve
+    # like a live document; a bad anchor there is red.
+    _write(tmp_path, "openspec/specs/governance/spec.md", "# G\n\n## Requirement: 例子规则\n")
+    _write(
+        tmp_path,
+        "openspec/config.yaml",
+        "  see [spec](specs/governance/spec.md#requirement-不存在).\n",
+    )
+    code, out = _run(capsys, tmp_path)
+    assert code == 1
+    assert "BAD ANCHOR" in out
+
+
+def test_config_yaml_good_anchor_green(tmp_path, capsys):
+    _write(tmp_path, "openspec/specs/governance/spec.md", "# G\n\n## Requirement: 例子规则\n")
+    _write(
+        tmp_path,
+        "openspec/config.yaml",
+        "  see [spec](specs/governance/spec.md#requirement-例子规则).\n",
+    )
+    code, _ = _run(capsys, tmp_path)
+    assert code == 0
+
+
+def test_config_yaml_markdown_rules_not_applied(tmp_path, capsys):
+    # A backtick-heavy YAML line must not trip the markdown-only OPEN CODE
+    # SPAN / FILE LISTING rules.
+    _write(tmp_path, "openspec/config.yaml", "  run `pnpm check:md` and `pnpm test`\n")
+    code, _ = _run(capsys, tmp_path)
+    assert code == 0
