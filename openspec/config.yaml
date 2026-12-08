@@ -36,11 +36,11 @@ rules:
     - 跨端改动必须包含 cross-binding 跨绑定对拍任务
     - 数值实现任务的验收标准须包含"docs 达到教学式标准（宪法元规则）"
     - tasks.md 在 check:outdated 任务之前 MUST 有一条三轴 review 任务：按
-      governance spec「元规则 review 三轴」（Standards/Spec/Lessons）对照
+      [governance spec「元规则 review 三轴」](specs/project-governance/spec.md#requirement-元规则-review-三轴)（Standards/Spec/Lessons）对照
       本 change 工件审实现 diff，硬伤清零才准入最后一项 check:outdated
       任务
     - tasks.md 最后一项任务 MUST 是跑 pnpm check:outdated 并按
-      dependency-upgrade spec「apply 末尾体检与升级预授权」消化所报 LAG
+      [dependency-upgrade spec「apply 末尾体检与升级预授权」](specs/dependency-upgrade/spec.md#requirement-apply-末尾体检与升级预授权)消化所报 LAG
       至 SUMMARY 归零，防漏消化
     - 写 tasks.md 时收尾打勾任务 MUST 逐条覆盖 `operations.apply.guidance`
       锚点标记定义的全集；细则以 `scripts/check_proposal.py` 为准
@@ -71,15 +71,15 @@ operations:
         已随改动更新——事实陈述变陈旧即死引用，MUST 改。清单推导与完整性核对
         由门禁承担（细则以 `scripts/check_proposal.py` 为准），散文是否真更新
         属语义留 review；退役旧名残留归 `旧名清零`（锚点 `引用归位`）
-      - apply 收尾（check:outdated 之前）MUST 按 governance spec
-        「元规则 review 三轴」对照本 change 工件（proposal/specs/design/
+      - apply 收尾（check:outdated 之前）MUST 按
+        [governance spec「元规则 review 三轴」](specs/project-governance/spec.md#requirement-元规则-review-三轴)对照本 change 工件（proposal/specs/design/
         tasks）审实现 diff，diff 文件集逐文件对上 tasks.md，对不上即越权、
         停手还原，硬伤清零才准入后续步骤（锚点 `三轴`）
       - apply 中途拍板的决定当场追加进 proposal.md 的 `## 已定裁决` 段并补
         对应任务行；收尾复查每个关键词的载体任务已打勾，未打勾即红
         （锚点 `迟到追加`）
       - apply 全部任务完成后，最后一项 MUST 是跑 pnpm check:outdated
-        并按 dependency-upgrade spec「apply 末尾体检与升级预授权」消化
+        并按 [dependency-upgrade spec「apply 末尾体检与升级预授权」](specs/dependency-upgrade/spec.md#requirement-apply-末尾体检与升级预授权)消化
         所报 LAG（升级 + 全闸门 + 四端对拍，含全局 CLI/直装工具的
         机器级升级；登记回退不阻塞，设计级适配/契约破损/流程走不通
         才停下报告；下限变更等人工发起）；消化后 MUST 复跑

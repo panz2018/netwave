@@ -107,7 +107,7 @@
 
 ### LL-080 spec 里的"必须配套升级"规矩须有官方出处或实测，否则删除
 
-- 犯过：`dependency-upgrade` spec「升级流程固定顺序」写有
+- 犯过：[dependency-upgrade spec「升级流程固定顺序」](../dependency-upgrade/spec.md#requirement-升级流程固定顺序)写有
   `@napi-rs/cli` ↔ `napi` crate 同 major、pyo3 ↔ numpy 同 major 等配对硬约束，
   逐条核对上游后：napi-rs 官方 README 只声明 Node.js 版本要求、monorepo 内
   cli 与 crate 独立发版（cli/CHANGELOG 大量 "Version bump only for package
@@ -359,7 +359,7 @@
   失败的步骤 MUST 拆成多条各带各锚点的 guidance（如 `旧名清零` 管标识符 grep、
   `引用归位` 管改名删除移动文件的散文核对）。仅当子步骤本身没有独立偷懒方式
   （如"列清单"只是下一步的输入）才不单开锚点——单开=多一个能空打的勾，违
-  governance spec「元规则 最小规则原则」。需拦"假打勾"时再加门禁内容硬检
+  [governance spec「元规则 最小规则原则」](../project-governance/spec.md#requirement-元规则-最小规则原则)。需拦"假打勾"时再加门禁内容硬检
   （如 `引用归位` 行须含本 change 首提交父起的 diff 报出的每个改名/移动/删除文件路径）
 - 复发检测：某 apply 步骤被跳过而门禁仍绿，即本条复发——查该步是否与其他步
   共用锚点；新写 guidance 时一个 `（锚点 X）` 覆盖多种独立失败即打回

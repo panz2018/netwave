@@ -23,8 +23,9 @@ threshold defined only there; `check:py` carries no `--cov` flags).
 `check_versions.py`: 0 = all laws hold, 1 = violations (each printed as
 `::error::` on stderr). `check_outdated.py` is itself a gate: it exits
 non-zero while any LAG remains, SKIP (unreachable source) never counts, and
-FAILED is reserved for real errors — the full contract is the dependency-upgrade
-spec requirement「过期体检命令」and the script itself.
+FAILED is reserved for real errors — the full contract is the
+[dependency-upgrade spec requirement「过期体检命令」](../../openspec/specs/dependency-upgrade/spec.md#requirement-过期体检命令)
+and the script itself.
 
 ## Usage (from repo root)
 
@@ -65,7 +66,7 @@ or combination MUST NOT be recorded (a record is a measurement, not a guess),
 and records are append-only — never delete one, even after the upstream fix.
 
 1. Reproduce the failure and keep the command + exit code, e.g.
-   `pnpm -C typescript build:shells` → rc 1 with `typescript@X` and
+   `pnpm -C typescript build` → rc 1 with `typescript@X` and
    `tsdown@Y` installed.
 2. Append a record to `scripts/versions/restrictions.json`:
 

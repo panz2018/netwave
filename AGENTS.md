@@ -9,8 +9,7 @@ governance spec、`openspec/config.yaml`、子项目 README）由 AI 读取并�
 - **动词 = 授权全集**：只执行人明确点名的动作；未点名的改文件、建文件、
   删文件、`git commit` 一律禁止执行。
   - **例外（预授权）**：apply 末尾体检（`pnpm check:outdated`）所报 LAG 的
-    上限升级 = 已获授权动作，无需点名（出处：dependency-upgrade spec
-    「apply 末尾体检与升级预授权」）；含全局 CLI/直装工具的机器级升级
+    上限升级 = 已获授权动作，无需点名（出处：[dependency-upgrade spec「apply 末尾体检与升级预授权」](openspec/specs/dependency-upgrade/spec.md#requirement-apply-末尾体检与升级预授权)）；含全局 CLI/直装工具的机器级升级
     （本机 nvm/npm -g/cargo install/tarball，坏版本重装回退），agent MUST
     NOT 以"机器副作用"为由只报不动；仅授执行+验证，不含 commit——
     仓库内升级改动在提交全景表单列一组，仍等人工点名。
@@ -53,7 +52,7 @@ governance spec、`openspec/config.yaml`、子项目 README）由 AI 读取并�
 - 对话必须用用户提问所用的语言回答（镜像用户语言，不得凭模型偏好选语言）
 - 向用户提问与解释 MUST 先给通俗易懂的大白话、再补术语，禁止堆术语
 - 文档语言约定（哪些目录中文、哪些英文）属契约，正文见宪法元规则
-  「优先级与单一真相源」与「文档语言约定唯一正文在本 spec」，
+  「优先级与单一真相源」与[「文档语言约定唯一正文在本 spec」](openspec/specs/project-governance/spec.md#requirement-文档语言约定唯一正文在本-spec)，
   本节只留指针
 
 ### 编码前思考 — 不假设，不藏困惑
@@ -103,7 +102,7 @@ governance spec、`openspec/config.yaml`、子项目 README）由 AI 读取并�
   联网搜官方文档、上游 issue 或同生态成熟方案后再动手。
 - **拍板即记、提案先对齐**：会话内每拍板一条决定，当场写回在途 change 的
   `proposal.md`「已定裁决」段并补 `tasks.md` 载体任务行（机制细则与门禁见
-  governance spec「元规则 决定捕获进 change」）；无在途 change 承载视为未拍板。
+  [governance spec「元规则 决定捕获进 change」](openspec/specs/project-governance/spec.md#requirement-元规则-决定捕获进-change)）；无在途 change 承载视为未拍板。
   提新方案前复述台账逐条核对，防绕回已定裁决；说不出裁决原话=没说过，
   不许替人"记得"或补拍板。
 - **会话卫生**：上下文过半时主动写交接笔记并建议开新会话。
