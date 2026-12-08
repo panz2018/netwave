@@ -29,6 +29,10 @@ spec; environment gotchas and implementation lessons live in the
   `pnpm check:meta`) validates every in-flight proposal; the contract body
   is the governance spec requirement
   [元规则 提案工件必带三节](openspec/specs/project-governance/spec.md#requirement-元规则-提案工件必带三节).
+- **Doc command existence**: `scripts/check_commands.py` (wired into
+  `pnpm check:meta`).
+- **Ledger reference cross-check**: `scripts/check_ll_refs.py` (wired into
+  `pnpm check:meta`).
 
 ## Quick start (development)
 
