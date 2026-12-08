@@ -22,7 +22,7 @@ dev = ["maturin>=1.7", "pytest>=8", "pytest-cov>=5"]
 # turns a valueless `--cov` into "measure everything"), so the scope of this
 # project's floor silently becomes the whole repo.
 testpaths = ["tests"]
-addopts = ["--cov", "--cov-report=term"]
+addopts = ["--cov", "--cov-report=term-missing"]
 
 [tool.coverage.run]
 # Graded unit of the python floor is the published package's Python layer; the

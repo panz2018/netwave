@@ -40,8 +40,9 @@ testpaths = ["scripts/tests"]
 pythonpath = ["scripts", "scripts/versions"]
 # Coverage runs on every pytest invocation; scope and floor live only in
 # [tool.coverage] below (single source of truth, never duplicated in
-# package.json or ci.yml).
-addopts = ["--cov", "--cov-report=term"]
+# package.json or ci.yml). term-missing: a floor failure must self-report the
+# uncovered line numbers in the log, never just a per-file percentage.
+addopts = ["--cov", "--cov-report=term-missing"]
 
 [tool.coverage.run]
 # Grading layer of every coverage floor: the versions domain plus the gate
