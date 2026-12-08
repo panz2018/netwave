@@ -51,7 +51,7 @@ addopts = ["--cov", "--cov-report=term"]
 # invalidates all floors, so all of them carry a 100% floor.
 # Bare module names (not paths): the gates are imported as top-level
 # modules through `pythonpath` above, and coverage resolves them the same way.
-source = ["scripts/versions", "coverage_gate", "check_comments", "check_ci", "check_proposal", "check_py", "check_dead_paths", "find_dead_symbols", "check_tasks"]
+source = ["scripts/versions", "coverage_gate", "check_comments", "check_ci", "check_proposal", "check_py", "check_dead_paths", "check_commands", "check_ll_refs", "find_dead_symbols", "check_tasks"]
 
 [tool.coverage.report]
 fail_under = 100
