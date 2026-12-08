@@ -43,17 +43,14 @@ from fnmatch import fnmatch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
-from lib.repository import SKIP_DIRS  # noqa: E402 — single source
+from lib.repository import KNOWN_EXTS, SKIP_DIRS  # noqa: E402 — single source
 
 ROOT = Path(__file__).resolve().parent.parent
 LEDGER = "openspec/specs/lessons-learned/"
 
 # A path token must end in one of these to be checked. Bare `dist/` / `src/`
-# gestures and units like `m/s` never match, so they are not scanned.
-KNOWN_EXTS = frozenset(
-    """rs py pyi ts tsx mts cjs mjs json md toml yaml yml sh lock txt csv html
-    node wasm bin""".split()
-)
+# gestures and units like `m/s` never match, so they are not scanned. The set
+# lives in lib.repository (shared with the command gate).
 _EXT_ALT = "|".join(sorted((re.escape(e) for e in KNOWN_EXTS), key=len, reverse=True))
 # A checked token: has a slash, ends in a known extension, no scheme/glob/
 # placeholder characters. Backtick-delimited in markdown; free-standing in comments.

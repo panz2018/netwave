@@ -8,7 +8,7 @@ exact command value appears verbatim in ci.yml (a `bash <path>.sh` run-script or
 into ci.yml (transitively, through the package `test` entries and the `.sh` files
 they run).
 
-Why: a suite that never runs in CI is not a gate (LL-037). The rule used to watch
+Why: a suite that never runs in CI is not a gate. The rule used to watch
 only the root package.json; once a package's own `test:unit`/`test:e2e` became the
 real coverage entries (called from that package's `test.sh`, which CI runs), a
 root-only view would miss them. This rule lifts the source of truth to every
@@ -22,16 +22,15 @@ import re
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "versions"))
+from lib.repository import RE_PNPM_BARE as _RE_PNPM_BARE  # noqa: E402 — single source
+from lib.repository import RE_PNPM_C as _RE_PNPM_C  # noqa: E402 — single source
+
 ROOT = Path(__file__).resolve().parent.parent
 
 # Directories that never hold a workspace package.json worth scanning.
 _SKIP_DIRS = {"node_modules", "dist", "coverage", ".git", "oracle", "tmp"}
 
-# `pnpm -C <dir> <script>` — a cross-package delegation. The script token stops at
-# the first non [A-Za-z0-9:_-] char so trailing flags (--pool=threads) are ignored.
-_RE_PNPM_C = re.compile(r"pnpm\s+-C\s+(\S+)\s+([A-Za-z0-9:_-]+)")
-# `pnpm <script>` — a same-package call (no -C); resolved against the current pkg.
-_RE_PNPM_BARE = re.compile(r"(?<!-C )pnpm\s+([A-Za-z0-9:_-]+)")
 # `bash <path>.sh` — a run-script invocation.
 _RE_BASH = re.compile(r"bash\s+(\S+\.sh)")
 

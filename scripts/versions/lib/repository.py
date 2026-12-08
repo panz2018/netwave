@@ -28,6 +28,20 @@ SKIP_DIRS = (
 )
 
 
+# `pnpm -C <dir> <script>` — a cross-package delegation. The script token stops at
+# the first non [A-Za-z0-9:_-] char so trailing flags (--pool=threads) are ignored.
+RE_PNPM_C = re.compile(r"pnpm\s+-C\s+(\S+)\s+([A-Za-z0-9:_-]+)")
+# `pnpm <script>` — a same-package call (no -C); resolved against the current pkg.
+RE_PNPM_BARE = re.compile(r"(?<!-C )pnpm\s+([A-Za-z0-9:_-]+)")
+# Extensions that mark a token as a concrete repo file path. The dead-path and
+# command gates share one set: bare directory gestures (`dist/`, `src/`) name a
+# category, not a file, and never match.
+KNOWN_EXTS = frozenset(
+    """rs py pyi ts tsx mts cjs mjs json md toml yaml yml sh lock txt csv html
+    node wasm bin""".split()
+)
+
+
 def _skip(root: Path, path: Path) -> bool:
     rel_parts = path.relative_to(root).parts
     return any(part in SKIP_DIRS for part in rel_parts)
