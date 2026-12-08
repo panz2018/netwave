@@ -122,5 +122,8 @@ Requirement；按 governance spec「元规则 最小规则原则」Scenario「�
 - `账本引名一并改`：账本分片的 `「」` 一并改写为链接，不违反账本豁免本意（Q10）。
 - `不新开Requirement`：闸门行为由脚本 docstring + 单测定义，governance spec 不
   新开 Requirement，CONTRIBUTING 只加命令名（Q16）。
+- 迟到追加（apply 7.1）：6.2 引名改写会动 governance spec 一行（L921 链接化），
+  原验证命令 `git diff --quiet` 与裁决本意（不新增 Requirement）冲突；验证口径
+  修正为"两 spec diff 中新增 `### Requirement:` 标题计数为零"，改写行不违规。
 - `悬空引用顺手清`：本 change 清 `check_ci.py`/`check_md.py` docstring 与
   `Plan/总体计划.md` 的三处退役编号引用（Q14/Q18）。

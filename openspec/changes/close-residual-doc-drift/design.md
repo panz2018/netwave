@@ -80,6 +80,11 @@ markdown 专属规则不适用 YAML）。slug/headings 逻辑零改动。
 5. 28 处 `「」`→锚点链接改写（BAD ANCHOR 已在线，逐文件改完即验收）；
 6. CONTRIBUTING 加两行、Plan/ 承载文档删除。
 
+顺序对账（apply 7.4 实测）：实际执行=收编(2)→命令闸门(3)→LL 对账(4)→config
+扩锚点(5)→悬空清理+引名改写(6)，与 D6 一致；唯一偏差是第 2 步落地当天
+`check:meta` 因已知 14 处存量发现短暂红（闸门先上引名后改的裁决预期），
+第 6 步改写清零后全绿。
+
 ## Risks / Trade-offs
 
 - [pnpm help 输出格式随版本变化] → 解析失败 fail-closed 全红，当场暴露；升级
@@ -101,3 +106,24 @@ markdown 专属规则不适用 YAML）。slug/headings 逻辑零改动。
 ## Open Questions
 
 （无）
+
+## Review 三轴记录（apply 8.4）
+
+diff 文件 ↔ tasks.md 逐文件对账（`git diff --stat` 全 21 文件无主外文件）：
+
+- `scripts/versions/lib/repository.py`、`check_ci.py`、`check_dead_paths.py`
+  → 2.1/2.2（正则收编，行为零改动）；
+- `scripts/check_commands.py` + 同名 test → 3.1–3.8；
+- `scripts/check_ll_refs.py` + 同名 test → 4.1–4.6；
+- `scripts/check_md.py` + `test_check_md.py` → 5.1/6.1（docstring 清 LL-033）；
+- `package.json`（check:meta 接线）、`pyproject.toml`（coverage source）→ 4.2/7.3；
+- `AGENTS.md`、`openspec/config.yaml`、`lessons-learned/workflow.md`、
+  `project-governance/spec.md`、`scripts/versions/README.md` → 6.2（引名→锚点链接）；
+- `CONTRIBUTING.md` → 7.2（两行命令名）；
+- `Plan/根治文档漂移-残余缺口.md`（删除）→ 7.5；
+- change 四件套自身 → 1.1/7.4/8.5。
+
+Spec 轴：无 spec Requirement 新增（7.1 实测计数 0）；Standards 轴：闸门判据只由
+docstring+单测定义，注释无历史考古、无 LL 编号指针；命名沿用 check_* 前缀与
+既有动词风格。Standards 轴已知盲区申报：半截引名指针（漏前缀）不抓，已写进
+`check_ll_refs.py` docstring，交人工 review。
