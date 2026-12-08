@@ -221,6 +221,14 @@ def test_changes_dir_is_excluded(tmp_path):
     assert _check(root) == []
 
 
+def test_dangling_symlink_match_is_skipped(tmp_path):
+    # rglob yields dangling symlinks (a package manager's symlink farm holds
+    # them in CI); the is_file() guard must skip them before any read.
+    root = _fixture_root(tmp_path)
+    (root / "gone.py").symlink_to("missing.py")
+    assert _check(root) == []
+
+
 # --- pnpm built-ins parsing ----------------------------------------------------------
 
 
