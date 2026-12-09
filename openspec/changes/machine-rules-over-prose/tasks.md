@@ -48,15 +48,15 @@
 - [ ] 7.1 `注释明细以测试名为契约`：core/python/node/browser 各 `src/` 删复述签名型注释（遮住注释只看签名能得出同一句话者），保留 why 型；教学式判据以 5.2 落地版为准 验证: `pnpm check`
 - [ ] 7.2 `只降不增上限管五文件与注释比例`：扩 `check_doc_budget.py` 加全仓注释比例档（先补 fixture 用例：比例升→红、降→绿），随本组压缩同笔接入 `check:meta`；复跑验收全仓注释比例 ≤ HEAD 验证: `python3 scripts/check_doc_budget.py`
 
-## 8. Plan 承载文档删除
+## 8. Plan 承载文档精简
 
-- [ ] 8.1 `Plan/`：删除 `Plan/根治文档漂移-瘦身与防复发.md`（研究结论已全部承载进本 change），逐条核对未误伤其他文件未完成任务行 验证: `pnpm check:md`
+- [ ] 8.1 `Plan/`：精简 `Plan/根治文档漂移-瘦身与防复发.md`——删已被本 change 承载的段落（实测/根因/裁决/方案表/闸门设计/新规则/案例），保留本 change 未承载的参数化防线普查任务与六条待门禁化扫描候选（proposal Non-goals 已推给 Plan/），逐段核对未误伤保留任务行 验证: `pnpm check:md`
 
 ## 9. apply 收尾闸门
 
 - [ ] 9.1 全量测试先于 review 全绿 验证: `pnpm test`
 - [ ] 9.2 `旧名清零`：跑全量闸门清退役旧名残留（被删账本条目编号与压缩 Requirement 旧锚点由门禁自判卷） 验证: `pnpm check`
-- [ ] 9.3 `引用归位`：核对被删/被改文件的散文引用已随改动更新（被删 Plan 文档、退役 LL 编号、压缩段旧引名），全仓 grep 零残留 验证: `pnpm check:meta`
+- [ ] 9.3 `引用归位`：核对被删/被改文件的散文引用已随改动更新（精简后的 Plan 文档、退役 LL 编号、压缩段旧引名），全仓 grep 零残留 验证: `pnpm check:meta`
 - [ ] 9.4 `三轴`：按 governance spec「元规则 review 三轴」对照本 change 工件审实现 diff，diff 文件集逐文件对上 tasks.md，结论附执行记录 验证: `pnpm check`
 - [ ] 9.5 `迟到追加`：复查 `## 已定裁决` 每个关键词的载体任务已打勾 验证: `python3 scripts/check_proposal.py`
 - [ ] 9.6 `check:outdated`：跑体检并消化所报 LAG 至 SUMMARY 归零 验证: `uv run python scripts/versions/check_outdated.py`
