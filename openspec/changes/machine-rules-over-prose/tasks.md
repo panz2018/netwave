@@ -2,15 +2,15 @@
 
 ## 1. 前提实测与承载确认
 
-- [ ] 1.1 `单change承载`：确认本 change 四件套齐备、为唯一承载治理文字机器化的在途 change，`## 机器化判定` 段已随 proposal 就位（本 change 无 ADDED Requirement、无新增账本条目，段值为"无"） 验证: `timeout 60 openspec validate machine-rules-over-prose`
-- [ ] 1.2 跑全量闸门确认现行基线绿（本 change 不得制造新红） 验证: `pnpm check`
-- [ ] 1.3 实测五个受管文件当前行数与全仓注释比例，记录进 design.md「删除与闸门同笔提交」段作对账基线 验证: `wc -l openspec/specs/project-governance/spec.md AGENTS.md openspec/config.yaml CONTRIBUTING.md`
+- [x] 1.1 `单change承载`：确认本 change 四件套齐备、为唯一承载治理文字机器化的在途 change，`## 机器化判定` 段已随 proposal 就位（本 change 无 ADDED Requirement、无新增账本条目，段值为"无"） 验证: `timeout 60 openspec validate machine-rules-over-prose`
+- [x] 1.2 跑全量闸门确认现行基线绿（本 change 不得制造新红） 验证: `pnpm check`
+- [x] 1.3 实测五个受管文件当前行数与全仓注释比例，记录进 design.md「删除与闸门同笔提交」段作对账基线 验证: `wc -l openspec/specs/project-governance/spec.md AGENTS.md openspec/config.yaml CONTRIBUTING.md`
 
 ## 2. 只降不增上限闸门（TDD：先红后绿）
 
-- [ ] 2.1 `只降不增上限管五文件与注释比例`：先写 `scripts/tests/test_check_doc_budget.py` fixture 用例（受管文件行数增→红、减→绿、持平→绿、`Plan/` 与能力 spec 不在域→绿），实现未存在故必失败 验证: `pnpm check:py`
-- [ ] 2.2 `一律报错不警告`：实现 `scripts/check_doc_budget.py` 的绝对行数检查——工作树对比 `git show HEAD:<file>`，当前行数高于 HEAD 即 exit 1；docstring 写明归纳等价论证与干净检出恒绿行为 验证: `python3 scripts/check_doc_budget.py`
-- [ ] 2.3 `删除与闸门同笔提交`：触碰任一受管文档的首笔提交 MUST 同时含删除使行数 ≤ HEAD；对账 design.md 记录的基线数字后在 design.md 追加一行结论 验证: `python3 scripts/check_doc_budget.py`
+- [x] 2.1 `只降不增上限管五文件与注释比例`：先写 `scripts/tests/test_check_doc_budget.py` fixture 用例（受管文件行数增→红、减→绿、持平→绿、`Plan/` 与能力 spec 不在域→绿），实现未存在故必失败 验证: `pnpm check:py`
+- [x] 2.2 `一律报错不警告`：实现 `scripts/check_doc_budget.py` 的绝对行数检查——工作树对比 `git show HEAD:<file>`，当前行数高于 HEAD 即 exit 1；docstring 写明归纳等价论证与干净检出恒绿行为 验证: `python3 scripts/check_doc_budget.py`
+- [x] 2.3 `删除与闸门同笔提交`：触碰任一受管文档的首笔提交 MUST 同时含删除使行数 ≤ HEAD；对账 design.md 记录的基线数字后在 design.md 追加一行结论 验证: `python3 scripts/check_doc_budget.py`
 
 ## 3. 账本退役提醒闸门（TDD：先红后绿）
 

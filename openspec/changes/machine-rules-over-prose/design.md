@@ -98,6 +98,10 @@ HEAD 对比——闸门自身落地那一笔只加 `scripts/` 代码不动受管
 `check_doc_budget.py` 并接入 `check:meta`，组 2 落地时只含绝对行数档
 （绝对行数上限不受影响，因组 2–6 不动受管文档）。
 
+对账基线（HEAD 实测，组 2 落地时记录）：governance spec 964、账本合计 1495、
+`AGENTS.md` 172、`openspec/config.yaml` 94、`CONTRIBUTING.md` 127。组 5–6 触碰
+受管文档时，该笔 MUST 使对应目标 ≤ 上述值；组 2–4 只动 `scripts/`，不触红。
+
 ## Risks / Trade-offs
 
 - 只降不增上限会拦住"确需净增的治理文字"：这是设计意图——真要净增由人点名
