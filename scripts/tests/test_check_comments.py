@@ -80,6 +80,25 @@ class TestFixedShapeMarkers:
         out = capsys.readouterr().out
         assert "check_comments: 5 stale reference(s) found" in out
 
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "// " + "replaces X in the old layout",
+            "// " + "this is no longer the contract",
+            "// " + "deviation filed with the arch group",
+            "// " + "阶段 3 lands the parser",
+            "// " + "stage 3 lands the parser",
+            "// " + "phase-3 lands the parser",
+            "// " + "phase 3 lands the parser",
+            "// " + "skeleton wiring for later",
+            "// " + "arrives with the compute verbs",
+        ],
+    )
+    def test_archaeology_and_roadmap_marker_is_red(self, tmp_path, capsys, line):
+        _write(tmp_path, "core/src/lib.rs", line, "fn main() {}")
+        assert _scan(tmp_path) == 1
+        assert "core/src/lib.rs:1" in capsys.readouterr().out
+
 
 class TestConfigSuffixes:
     """The gate covers config comments, not only source comments."""

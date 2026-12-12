@@ -70,6 +70,48 @@ CORE_SRC_DIR = "core/src"
 CORE_MANIFEST = "core/Cargo.toml"
 
 
+# Directories whose Rust sources are scanned by the code-pattern rules:
+# wasm-facing crates (window/global), all glue + core (coverage(off)), and
+# criterion benches (black_box).
+RUST_SCAN_DIRS = ("core/src", "core/benches", "browser/src", "node/src", "python/src")
+_WINDOW_CALL = "web_sys::window("
+_COVERAGE_OFF = "#[coverage(off)]"
+_BENCH_CALL = "c.bench_function("
+# The intentional no-op scaffold benchmark measures harness overhead, not
+# workload; black_box would change what it measures.
+_BENCH_EXEMPT = "scaffold_noop"
+
+
+def check_code_patterns(root: Path) -> list[str]:
+    """Return errors for the three code-pattern rules over Rust sources:
+    `web_sys::window(` (workers have no window — use js_sys::global()),
+    `#[coverage(off)]` (nightly-only, the pinned toolchain is stable), and
+    criterion bench calls without `black_box` (optimizer folds the work)."""
+    errors: list[str] = []
+    for scan in RUST_SCAN_DIRS:
+        base = root / scan
+        if not base.is_dir():
+            continue
+        for path in sorted(base.rglob("*.rs")):
+            for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                if _WINDOW_CALL in line:
+                    errors.append(
+                        f"{path}:{lineno}: {path.name}: web_sys::window() in wasm-facing "
+                        "code — take the global via js_sys::global() (no window in workers)"
+                    )
+                if _COVERAGE_OFF in line:
+                    errors.append(
+                        f"{path}:{lineno}: {path.name}: #[coverage(off)] is nightly-only "
+                        "and breaks the pinned stable toolchain"
+                    )
+                if _BENCH_CALL in line and "black_box" not in line and _BENCH_EXEMPT not in line:
+                    errors.append(
+                        f"{path}:{lineno}: {path.name}: bench call without black_box — "
+                        "the optimizer folds unshielded inputs/outputs away"
+                    )
+    return errors
+
+
 def main() -> int:
     bad = 0
     scanned = 0
@@ -104,6 +146,9 @@ def main() -> int:
             if hit:
                 print(f"CORE BINDING SYMBOL {path}:{lineno}: {hit}: {line.strip()}")
                 bad += 1
+    for error in check_code_patterns(ROOT):
+        print(f"CODE PATTERN {error}")
+        bad += 1
     print(
         f"scanned {scanned} binding source files;",
         "OK" if bad == 0 else f"{bad} violation(s)",

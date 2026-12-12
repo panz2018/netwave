@@ -712,6 +712,120 @@ def check_decision_capture(change_dir):
     return errs
 
 
+# Machine-judgment rule: a change that ADDS rules (ADDED Requirement in its
+# spec deltas, or new `### LL-` ledger entries in the working diff) must carry
+# a `## 机器化判定` section with one line per addition — `- <name>：<existing
+# command>` or `- <name>：不可机器化：<reason>`. MODIFIED deltas do not count
+# (their semantic growth is graded by the shrink-only budget review axis).
+# When nothing is added, the section states 无. Broad wording like 暂不可机器化
+# without the exact prefix is not an exit.
+MACHINE_SECTION = "机器化判定"
+MJ_LINE = re.compile(r"^-\s*([^：:]+)[：:]\s*(.*)$")
+NOT_MACHINEABLE = re.compile(r"^不可机器化[：:]\s*(\S.*)$")
+ADDED_SECTION = re.compile(r"^##\s.*ADDED", re.IGNORECASE)
+LEVEL2 = re.compile(r"^##\s")
+REQ_TITLE = re.compile(r"^### Requirement:\s*(.+)$")
+LEDGER_ADDED = re.compile(r"^\+\s*###\s+(LL-\d+)")
+LEDGER_DIR_REL = "openspec/specs/lessons-learned"
+
+
+def _added_requirement_titles(change_dir):
+    """Titles of `### Requirement:` headings inside `## ADDED Requirements`
+    sections of the change's spec deltas (MODIFIED sections excluded)."""
+    titles = []
+    specs_dir = change_dir / "specs"
+    if not specs_dir.is_dir():
+        return titles
+    for spec in sorted(specs_dir.glob("*/*.md")):
+        in_added = False
+        for line in spec.read_text(encoding="utf-8").splitlines():
+            if LEVEL2.match(line):
+                in_added = bool(ADDED_SECTION.match(line))
+            elif in_added:
+                m = REQ_TITLE.match(line)
+                if m:
+                    titles.append(m.group(1).strip())
+    return titles
+
+
+def _ledger_added_entries():
+    """`### LL-` numbers added to the ledger in the uncommitted working diff.
+    Committed additions are out of scope for this run (the baseline fallback
+    note in _change_baseline documents the same boundary)."""
+    try:
+        out = subprocess.run(
+            ["git", "-c", "core.quotePath=false", "diff", "HEAD", "--", LEDGER_DIR_REL],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return set()
+    return {m.group(1) for line in out.splitlines() if (m := LEDGER_ADDED.match(line))}
+
+
+def _cites_existing_command(value: str) -> bool:
+    """True when a backticked token in the line value names an existing
+    enforcer: a `pnpm <script>` defined in package.json or a `scripts/*.py`
+    on disk."""
+    tokens = [t.strip("`") for t in BACKTICK.findall(value)]
+    if not tokens:
+        return False
+    pkg = ROOT / "package.json"
+    scripts = _pkg_script_keys(pkg.read_text(encoding="utf-8")) if pkg.is_file() else set()
+    for token in tokens:
+        m = re.match(r"pnpm\s+([\w:.-]+)", token)
+        if m and m.group(1) in scripts:
+            return True
+        if token.startswith("scripts/") and token.endswith(".py") and (ROOT / token).is_file():
+            return True
+    return False
+
+
+def check_machine_judgment(change_dir):
+    """Return errors for the `## 机器化判定` rule on one change: every added
+    rule (ADDED Requirement title or new ledger LL number) needs a matching
+    `- <name>：` line whose value cites an existing command or uses the exact
+    `不可机器化：<reason>` exit; with no additions the section states 无."""
+    rel = _rel(change_dir)
+    lines = (change_dir / "proposal.md").read_text(encoding="utf-8").splitlines()
+    body = section_body(lines, MACHINE_SECTION)
+    additions = _added_requirement_titles(change_dir) + sorted(_ledger_added_entries())
+    if body is None:
+        if additions:
+            return [
+                f"{rel}: missing required section '## {MACHINE_SECTION}' "
+                f"(change adds {len(additions)} rule(s); each needs a carrier command "
+                "or 不可机器化：<reason>)"
+            ]
+        return []
+    entries = {}
+    for ln in body:
+        m = MJ_LINE.match(ln.strip())
+        if m:
+            entries[m.group(1).strip()] = m.group(2)
+    if not additions:
+        if any("无" in ln for ln in body if ln.strip()):
+            return []
+        return [
+            f"{rel}: section '## {MACHINE_SECTION}' must state 无 when the change adds no rules"
+        ]
+    errs = []
+    for name in additions:
+        if name not in entries:
+            errs.append(f"{rel}: '## {MACHINE_SECTION}' has no line for '{name}'")
+            continue
+        value = entries[name]
+        if NOT_MACHINEABLE.match(value.strip()) or _cites_existing_command(value):
+            continue
+        errs.append(
+            f"{rel}: '## {MACHINE_SECTION}' line '{name}' cites no existing command "
+            "and lacks the exact 不可机器化：<reason> exit"
+        )
+    return errs
+
+
 def main() -> int:
     config_errors = check_config_rules_no_anchor_enumeration()
     if config_errors:
@@ -743,6 +857,7 @@ def main() -> int:
             )
         if (change_dir / "proposal.md").is_file():
             errors.extend(check_decision_capture(change_dir))
+            errors.extend(check_machine_judgment(change_dir))
         errors.extend(check_verify_field(change_dir))
         errors.extend(check_reference_relocation(change_dir))
         errors.extend(check_old_names_cleared(change_dir))

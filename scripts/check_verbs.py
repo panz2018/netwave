@@ -201,6 +201,32 @@ def read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def check_napi_int_types(root: Path) -> list[str]:
+    """Return errors for napi signatures using `usize`/`isize`: napi maps them
+    to JS `bigint` while wasm/Python expose `number`/`int`, breaking cross-end
+    type parity. Cross-end integers are `u32`. Only the signature (params and
+    return type) is graded — `as usize` casts inside bodies stay legal."""
+    errors: list[str] = []
+    node_src = root / "node" / "src"
+    if not node_src.is_dir():
+        return errors
+    sig = re.compile(
+        r"#\[napi[^\]]*\]\s*(?:#\[[^\]]*\]\s*)*pub fn\s+\w+\s*\(([^)]*)\)\s*"
+        r"(?:->\s*([^{]*?))?\s*\{"
+    )
+    for path in sorted(node_src.rglob("*.rs")):
+        code = strip_comments(path.read_text(encoding="utf-8"))
+        for match in sig.finditer(code):
+            signature = f"{match.group(1)} {match.group(2) or ''}"
+            hit = re.search(r"\b(?:usize|isize)\b", signature)
+            if hit:
+                errors.append(
+                    f"VERBS: napi signature in {path} uses {hit.group(0)} — "
+                    "napi maps it to bigint, breaking cross-end parity; use u32"
+                )
+    return errors
+
+
 def main() -> int:
     try:
         pyi = read(PYI)
@@ -312,6 +338,9 @@ def main() -> int:
             if hit:
                 print(f"VERBS: construction — {label} has {hit.group(0)!r} ({path})")
                 bad += 1
+    for error in check_napi_int_types(ROOT):
+        print(error)
+        bad += 1
     for path in sorted((ROOT / "node" / "src").rglob("*.ts")):
         code = strip_comments(path.read_text(encoding="utf-8"))
         for match in re.finditer(r"^\s*(private\s+)?constructor\(", code, flags=re.MULTILINE):

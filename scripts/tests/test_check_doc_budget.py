@@ -91,6 +91,79 @@ def test_empty_repo_is_red(tmp_path: Path) -> None:
     assert g.check(tmp_path)
 
 
+def _src(root: Path, rel: str, comments: int, code: int) -> None:
+    """Write a scanned source file with the given comment/code line counts."""
+    path = root / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("// c\n" * comments + "x = 1\n" * code, encoding="utf-8")
+
+
+def test_comment_ratio_increase_is_red(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 1, 9)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    _src(root, "pkg/a.py", 2, 8)
+    errors = g.check(root)
+    assert any("comment ratio" in e for e in errors)
+
+
+def test_comment_ratio_decrease_is_green(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 2, 8)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    _src(root, "pkg/a.py", 1, 9)
+    assert g.check(root) == []
+
+
+def test_comment_ratio_unchanged_is_green(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 1, 9)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    assert g.check(root) == []
+
+
+def test_comment_ratio_skips_exempt_dirs(tmp_path: Path) -> None:
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 1, 9)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    # Growing comments only under an exempt directory must not turn the ratio
+    # red: the scan domain matches check_comments.py exactly.
+    _src(root, "node_modules/dep/b.py", 50, 1)
+    assert g.check(root) == []
+
+
+def test_comment_ratio_no_commit_is_red(tmp_path: Path) -> None:
+    """No commit yet: HEAD baseline is 0, so any scanned comment is red."""
+    _git(tmp_path, "init", "-q")
+    for rel in g.MANAGED_FILES:
+        _write(tmp_path, rel, 4)
+    _src(tmp_path, "pkg/a.py", 1, 9)
+    assert any("comment ratio" in e for e in g.check(tmp_path))
+
+
+def test_head_ratio_skips_unreadable_file(tmp_path: Path, monkeypatch) -> None:
+    """A file listed at HEAD whose `git show` fails is skipped, not fatal."""
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 1, 9)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    real_run = subprocess.run
+
+    def flaky_run(cmd, *args, **kwargs):
+        if isinstance(cmd, list) and "show" in cmd:
+            raise OSError("simulated git failure")
+        return real_run(cmd, *args, **kwargs)
+
+    monkeypatch.setattr(g.subprocess, "run", flaky_run)
+    # HEAD comment baseline collapses to 0 while the worktree has comments:
+    # red, and the per-file git failure was skipped without raising.
+    assert any("comment ratio" in e for e in g.check(root))
+
+
 def test_main_prints_ok_on_green(tmp_path, capsys) -> None:
     assert g.main(_repo(tmp_path)) == 0
     assert "check_doc_budget: OK" in capsys.readouterr().out

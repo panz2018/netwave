@@ -20,6 +20,14 @@ the ceiling starts at today's line count and only ratchets down from there.
 Line counting matches `wc -l` (count of newline bytes) for both the worktree and
 HEAD sides, so the two are always comparable.
 
+A sixth target is the whole-repo comment ratio (comment lines / code lines,
+blank lines excluded): the current ratio must not exceed the HEAD ratio. The
+HEAD value is recomputed per file with `git show`, never cached. The scan
+domain (suffixes, exempt directories and files) is imported from
+check_comments.py so the two gates can never drift apart. The ratio ratchets
+down alongside the prose it retires; a module legitimately growing docs while
+growing code at the same pace stays green.
+
 Usage: python3 scripts/check_doc_budget.py   (wired into pnpm check:meta)
 Exit code 1 on any violation, 0 otherwise. No warning mode.
 """
@@ -28,6 +36,9 @@ import subprocess
 import sys
 from glob import glob
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import check_comments  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -95,6 +106,73 @@ def _head_ledger_lines(root: Path) -> int:
     return sum(_head_lines(root, rel) for rel in _head_ledger_files(root))
 
 
+def _is_scanned(rel: str) -> bool:
+    """Whether a repo-relative path belongs to the comment-ratio scan domain:
+    the exact file-selection rule of check_comments.iter_scanned_files,
+    expressed on names so it also applies to HEAD-side paths."""
+    name = rel.rsplit("/", 1)[-1]
+    is_allowlist = rel.startswith("scripts/") and name.endswith("_allowlist.txt")
+    if not is_allowlist and not name.endswith(tuple("." + s for s in check_comments.SCAN_SUFFIXES)):
+        return False
+    if check_comments.is_exempt(rel):
+        return False
+    return not ("/dist/" in rel or rel.startswith("dist/") or "/generated" in rel)
+
+
+def _count_comment_code(text: str) -> tuple[int, int]:
+    """(comment lines, code lines); blank lines count for neither side."""
+    comments = code = 0
+    for line in text.splitlines():
+        if not line.strip():
+            continue
+        if check_comments.is_comment(line):
+            comments += 1
+        else:
+            code += 1
+    return comments, code
+
+
+def _worktree_ratio(root: Path) -> tuple[int, int]:
+    comments = code = 0
+    for path, _rel in check_comments.iter_scanned_files(str(root)):
+        c, k = _count_comment_code(Path(path).read_text(encoding="utf-8", errors="replace"))
+        comments += c
+        code += k
+    return comments, code
+
+
+def _head_ratio(root: Path) -> tuple[int, int]:
+    try:
+        out = subprocess.run(
+            ["git", "ls-tree", "-r", "--name-only", "HEAD"],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return 0, 0
+    comments = code = 0
+    for rel in out.splitlines():
+        if not _is_scanned(rel):
+            continue
+        try:
+            text = subprocess.run(
+                ["git", "show", f"HEAD:{rel}"],
+                cwd=root,
+                capture_output=True,
+                text=True,
+                errors="replace",
+                check=True,
+            ).stdout
+        except (OSError, subprocess.CalledProcessError):
+            continue
+        c, k = _count_comment_code(text)
+        comments += c
+        code += k
+    return comments, code
+
+
 def check(root: Path) -> list[str]:
     """Return one message per managed target whose worktree exceeds HEAD."""
     errors: list[str] = []
@@ -105,6 +183,13 @@ def check(root: Path) -> list[str]:
     current, head = _worktree_ledger_lines(root), _head_ledger_lines(root)
     if current > head:
         errors.append(f"{LEDGER_LABEL}: {current} lines > HEAD {head} (治理文字只降不增)")
+    wc, wk = _worktree_ratio(root)
+    hc, hk = _head_ratio(root)
+    # Cross-multiply instead of dividing: red iff wc/wk > hc/hk, with the
+    # zero-code denominators handled explicitly (no code lines means no
+    # ratio to exceed on that side).
+    if wk > 0 and (hk == 0 or wc * hk > hc * wk):
+        errors.append(f"comment ratio {wc}/{wk} > HEAD {hc}/{hk} (注释比例只降不增)")
     return errors
 
 

@@ -289,3 +289,111 @@ class TestMainGuard:
         with pytest.raises(SystemExit) as excinfo:
             runpy.run_path(script, run_name="__main__")
         assert excinfo.value.code == 0
+
+
+# --- step-level pattern checks (bash-only, mkdir, token, path regex) --------
+
+
+def _patterns(ci: str, tmp_path: Path) -> list[str]:
+    root = _root(tmp_path, {}, ci)
+    return check_ci.check_step_patterns(root)
+
+
+def test_bash_only_subshell_without_shell_is_error(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - name: s\n        run: |\n"
+        "          (cd python && pnpm test)\n"
+    )
+    errs = _patterns(ci, tmp_path)
+    assert any("shell: bash" in e for e in errs)
+
+
+def test_bash_only_with_shell_bash_passes(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - name: s\n        shell: bash\n"
+        "        run: |\n          (cd python && pnpm test)\n"
+    )
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_double_bracket_without_shell_is_error(tmp_path: Path) -> None:
+    ci = "jobs:\n  n:\n    steps:\n      - run: |\n          if [[ -f x ]]; then echo y; fi\n"
+    assert any("shell: bash" in e for e in _patterns(ci, tmp_path))
+
+
+def test_plain_run_without_bash_only_passes(tmp_path: Path) -> None:
+    ci = "jobs:\n  n:\n    steps:\n      - run: pnpm test\n"
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_coverage_write_without_mkdir_is_error(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        "          cargo llvm-cov report --output-path coverage/x.json\n"
+    )
+    errs = _patterns(ci, tmp_path)
+    assert any("mkdir -p coverage" in e for e in errs)
+
+
+def test_coverage_write_with_mkdir_passes(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        "          mkdir -p coverage\n"
+        "          cargo llvm-cov report --output-path coverage/x.json\n"
+    )
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_api_query_without_token_is_error(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        "          curl https://api.github.com/repos/x/y/releases\n"
+    )
+    errs = _patterns(ci, tmp_path)
+    assert any("GITHUB_TOKEN" in e for e in errs)
+
+
+def test_api_query_with_token_passes(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        '          curl -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" '
+        "https://api.github.com/repos/x/y/releases\n"
+    )
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_single_separator_path_regex_is_error(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        "          cargo llvm-cov report --ignore-filename-regex '[\\\\/]core[\\\\/]'\n"
+    )
+    errs = _patterns(ci, tmp_path)
+    assert any("regex" in e for e in errs)
+
+
+def test_multi_separator_path_regex_passes(tmp_path: Path) -> None:
+    ci = (
+        "jobs:\n  n:\n    steps:\n      - run: |\n"
+        "          cargo llvm-cov report --ignore-filename-regex '[\\\\/]+core[\\\\/]+'\n"
+    )
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_non_regex_line_with_slashes_passes(tmp_path: Path) -> None:
+    ci = "jobs:\n  n:\n    steps:\n      - run: pnpm -C browser test\n"
+    assert _patterns(ci, tmp_path) == []
+
+
+def test_patterns_main_exits_1(tmp_path: Path, monkeypatch, capsys) -> None:
+    monkeypatch.setattr(check_ci, "ROOT", tmp_path)
+    _root(
+        tmp_path,
+        {},
+        "jobs:\n  n:\n    steps:\n      - run: |\n          if [[ -f x ]]; then echo y; fi\n",
+    )
+    assert check_ci.main() == 1
+    assert "shell: bash" in capsys.readouterr().err
+
+
+def test_step_patterns_real_repo_is_clean() -> None:
+    assert check_ci.check_step_patterns(check_ci.ROOT) == []

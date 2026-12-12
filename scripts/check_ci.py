@@ -139,15 +139,104 @@ def check(root: Path) -> list[dict[str, str]]:
     return missing
 
 
+# --- step-level pattern checks -------------------------------------------------
+
+# Ledger pitfalls that a plain grep over ci.yml steps catches mechanically:
+# bash-only syntax without `shell: bash` (Windows default shell breaks),
+# writing coverage/ without `mkdir -p coverage` (clean checkout has no dir),
+# api.github.com queries without GITHUB_TOKEN (rate limit), and path regex
+# using the single-separator class `[\\/]` instead of `[\\/]+`.
+
+_BASH_ONLY = re.compile(r"\(cd|\[\[|\$'")
+_COVERAGE_WRITE = re.compile(r"--output-path\s+\S*coverage/")
+_PATH_REGEX_ARG = re.compile(r"(?:filename-regex|regex)\s+'([^']*)'")
+_SINGLE_SEP = re.compile(r"\[\\\\/\](?!\+)")
+
+
+def _parse_steps(ci: str) -> list[dict[str, str]]:
+    """Minimal step extractor: each `- ` item under a `steps:` list becomes a
+    dict of its scalar fields; block-scalar `run: |` bodies are joined. Enough
+    for the pattern checks, not a general YAML parser."""
+    steps: list[dict[str, str]] = []
+    current: dict[str, str] | None = None
+    item_indent: int | None = None
+    in_run_block = False
+    for line in ci.splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip())
+        m_item = re.match(r"^(\s*)-\s+(.*)$", line)
+        if m_item and (item_indent is None or indent == item_indent):
+            if current is not None:
+                steps.append(current)
+            item_indent = indent
+            current = {}
+            in_run_block = False
+            m_field = re.match(r"([A-Za-z_]+):\s*(.*)$", m_item.group(2))
+            if m_field:
+                key, val = m_field.group(1), m_field.group(2)
+                if key == "run" and val.strip() in {"|", "|-", ">", ">-"}:
+                    in_run_block = True
+                    current["run"] = ""
+                else:
+                    current[key] = val
+            continue
+        if current is None:
+            continue
+        m_field = re.match(r"^\s+([A-Za-z_]+):\s*(.*)$", line)
+        if in_run_block and indent > item_indent:
+            current["run"] += line.strip() + "\n"
+            continue
+        in_run_block = False
+        if m_field:
+            key, val = m_field.group(1), m_field.group(2)
+            if key == "run" and val.strip() in {"|", "|-", ">", ">-"}:
+                in_run_block = True
+                current["run"] = ""
+            else:
+                current[key] = val
+    if current is not None:
+        steps.append(current)
+    return [s for s in steps if "run" in s]
+
+
+def check_step_patterns(root: Path) -> list[str]:
+    """Return errors for the four step-level pitfalls in ci.yml."""
+    ci = (root / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    errors: list[str] = []
+    for step in _parse_steps(ci):
+        run = step.get("run", "")
+        name = step.get("name", run.splitlines()[0] if run else "?")
+        shell = step.get("shell", "")
+        if _BASH_ONLY.search(run) and shell != "bash":
+            errors.append(
+                f"ci.yml step '{name}': bash-only syntax ((cd / [[ / $') without `shell: bash`"
+            )
+        if _COVERAGE_WRITE.search(run) and "mkdir -p coverage" not in run:
+            errors.append(f"ci.yml step '{name}': writes coverage/ without `mkdir -p coverage`")
+        if "api.github.com" in run and "GITHUB_TOKEN" not in run:
+            errors.append(f"ci.yml step '{name}': queries api.github.com without GITHUB_TOKEN")
+        for pattern in _PATH_REGEX_ARG.findall(run):
+            if _SINGLE_SEP.search(pattern):
+                errors.append(
+                    f"ci.yml step '{name}': path regex '{pattern}' uses single-separator "
+                    "`[\\\\/]` — use `[\\\\/]+` (Windows escapes backslashes)"
+                )
+    return errors
+
+
 def main() -> int:
     missing = check(ROOT)
+    patterns = check_step_patterns(ROOT)
+    for error in patterns:
+        print(f"::error::{error}", file=sys.stderr)
     for item in missing:
         where = "root" if item["pkg"] == "." else f"`{item['pkg']}` package"
         print(
             f"::error::ci.yml never runs `{item['value']}` ({where} script `{item['name']}`)",
             file=sys.stderr,
         )
-    if missing:
+    if missing or patterns:
         return 1
     total = sum(
         1

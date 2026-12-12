@@ -874,3 +874,134 @@ def test_main_rules_tasks_enumeration_is_error(tmp_path: Path, monkeypatch) -> N
     monkeypatch.setattr(check_proposal, "CONFIG_YAML", cfg)
     _make_change(tmp_path, "good", _decision_proposal(["裁决段"]), _valid_tasks())
     assert check_proposal.main() == 1
+
+
+# --- 机器化判定 section rule -------------------------------------------------
+
+
+def _mj_change(tmp_path: Path, proposal_extra: str, added: list[str]) -> Path:
+    """Change dir with delta specs carrying `added` ADDED requirements and a
+    proposal whose tail is `proposal_extra`."""
+    change = tmp_path / "changes" / "mj"
+    (change / "specs" / "cap").mkdir(parents=True)
+    delta = "## ADDED Requirements\n" + "".join(
+        f"\n### Requirement: {r}\n\n- text\n" for r in added
+    )
+    (change / "specs" / "cap" / "spec.md").write_text(delta, encoding="utf-8")
+    (change / "proposal.md").write_text(VALID_PROPOSAL + proposal_extra, encoding="utf-8")
+    (change / "tasks.md").write_text(_valid_tasks(), encoding="utf-8")
+    return change
+
+
+def _mj_env(tmp_path: Path, monkeypatch, ledger_added: list[str]) -> None:
+    (tmp_path / "package.json").write_text('{"scripts": {"check:md": "x"}}', encoding="utf-8")
+    scripts_dir = tmp_path / "scripts"
+    scripts_dir.mkdir()
+    (scripts_dir / "check_gate.py").write_text("", encoding="utf-8")
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    monkeypatch.setattr(check_proposal, "_ledger_added_entries", lambda: set(ledger_added))
+
+
+def test_machine_judgment_missing_section_when_additions(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "", ["新规矩"])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("机器化判定" in e for e in errs)
+
+
+def test_machine_judgment_added_requirement_unlisted_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 无\n", ["新规矩"])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("新规矩" in e for e in errs)
+
+
+def test_machine_judgment_line_citing_missing_command_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 新规矩：`pnpm does:not:exist`\n", ["新规矩"])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("新规矩" in e for e in errs)
+
+
+def test_machine_judgment_existing_script_passes(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 新规矩：`pnpm check:md`\n", ["新规矩"])
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_scripts_py_passes(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(
+        tmp_path, "\n## 机器化判定\n- 新规矩：`scripts/check_gate.py`\n", ["新规矩"]
+    )
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_not_machineable_exit_passes(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(
+        tmp_path, "\n## 机器化判定\n- 新规矩：不可机器化：语义判断归 review\n", ["新规矩"]
+    )
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_vague_not_exit_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 新规矩：暂不可机器化\n", ["新规矩"])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("新规矩" in e for e in errs)
+
+
+def test_machine_judgment_empty_reason_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 新规矩：不可机器化：\n", ["新规矩"])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("新规矩" in e for e in errs)
+
+
+def test_machine_judgment_no_additions_writes_none(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 无\n", [])
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_no_additions_missing_none_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 随便一句话\n", [])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("机器化判定" in e for e in errs)
+
+
+def test_machine_judgment_ledger_entry_unlisted_is_error(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, ["LL-999"])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- 无\n", [])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("LL-999" in e for e in errs)
+
+
+def test_machine_judgment_ledger_entry_listed_passes(tmp_path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, ["LL-999"])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- LL-999：不可机器化：环境事实\n", [])
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_modified_delta_does_not_count(tmp_path: Path, monkeypatch) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = tmp_path / "changes" / "mj"
+    (change / "specs" / "cap").mkdir(parents=True)
+    (change / "specs" / "cap" / "spec.md").write_text(
+        "## MODIFIED Requirements\n\n### Requirement: 改过的规矩\n\n- text\n", encoding="utf-8"
+    )
+    (change / "proposal.md").write_text(
+        VALID_PROPOSAL + "\n## 机器化判定\n- 无\n", encoding="utf-8"
+    )
+    (change / "tasks.md").write_text(_valid_tasks(), encoding="utf-8")
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_real_repo_change_passes() -> None:
+    # The live in-flight change carries the section with 无 (no additions).
+    change = check_proposal.CHANGES_DIR / "machine-rules-over-prose"
+    if not (change / "proposal.md").is_file():
+        pytest.skip("change archived")
+    assert check_proposal.check_machine_judgment(change) == []
