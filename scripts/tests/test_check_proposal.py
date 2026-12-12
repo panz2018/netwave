@@ -1000,7 +1000,6 @@ def test_machine_judgment_modified_delta_does_not_count(tmp_path: Path, monkeypa
 
 
 def test_machine_judgment_real_repo_change_passes() -> None:
-    # The live in-flight change carries the section with 无 (no additions).
     change = check_proposal.CHANGES_DIR / "machine-rules-over-prose"
     if not (change / "proposal.md").is_file():
         pytest.skip("change archived")

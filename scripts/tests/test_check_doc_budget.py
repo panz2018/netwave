@@ -130,8 +130,6 @@ def test_comment_ratio_skips_exempt_dirs(tmp_path: Path) -> None:
     _src(root, "pkg/a.py", 1, 9)
     _git(root, "add", "-A")
     _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
-    # Growing comments only under an exempt directory must not turn the ratio
-    # red: the scan domain matches check_comments.py exactly.
     _src(root, "node_modules/dep/b.py", 50, 1)
     assert g.check(root) == []
 
@@ -159,8 +157,6 @@ def test_head_ratio_skips_unreadable_file(tmp_path: Path, monkeypatch) -> None:
         return real_run(cmd, *args, **kwargs)
 
     monkeypatch.setattr(g.subprocess, "run", flaky_run)
-    # HEAD comment baseline collapses to 0 while the worktree has comments:
-    # red, and the per-file git failure was skipped without raising.
     assert any("comment ratio" in e for e in g.check(root))
 
 
@@ -177,9 +173,7 @@ def test_main_returns_one_on_red(tmp_path, capsys) -> None:
 
 
 def test_exit_code_through_main() -> None:
-    # The process exit code is what CI consumes; pin it through runpy so the
-    # `sys.exit(main())` line is covered and a regression that drops the exit
-    # code is caught. Runs against the real repo, which is green.
+    # runpy pins the `sys.exit(main())` line; real repo is green.
     try:
         runpy.run_path(g.__file__, run_name="__main__")
     except SystemExit as exit_code:

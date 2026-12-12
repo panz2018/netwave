@@ -120,8 +120,7 @@ def test_main_one_on_red(tmp_path: Path, capsys) -> None:
 
 
 def test_exit_code_through_main() -> None:
-    # The process exit code is what CI consumes; pin it through runpy so the
-    # `sys.exit(main())` line is covered. Runs against the real repo, green.
+    # runpy pins the `sys.exit(main())` line; real repo is green.
     import runpy
 
     try:

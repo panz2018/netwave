@@ -712,13 +712,9 @@ def check_decision_capture(change_dir):
     return errs
 
 
-# Machine-judgment rule: a change that ADDS rules (ADDED Requirement in its
-# spec deltas, or new `### LL-` ledger entries in the working diff) must carry
-# a `## 机器化判定` section with one line per addition — `- <name>：<existing
-# command>` or `- <name>：不可机器化：<reason>`. MODIFIED deltas do not count
-# (their semantic growth is graded by the shrink-only budget review axis).
-# When nothing is added, the section states 无. Broad wording like 暂不可机器化
-# without the exact prefix is not an exit.
+# ADDED Requirement titles + working-diff `### LL-` numbers each need a
+# `## 机器化判定` line: `- <name>：<existing command>` or
+# `- <name>：不可机器化：<reason>`. MODIFIED deltas do not count.
 MACHINE_SECTION = "机器化判定"
 MJ_LINE = re.compile(r"^-\s*([^：:]+)[：:]\s*(.*)$")
 NOT_MACHINEABLE = re.compile(r"^不可机器化[：:]\s*(\S.*)$")

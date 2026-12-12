@@ -70,15 +70,11 @@ CORE_SRC_DIR = "core/src"
 CORE_MANIFEST = "core/Cargo.toml"
 
 
-# Directories whose Rust sources are scanned by the code-pattern rules:
-# wasm-facing crates (window/global), all glue + core (coverage(off)), and
-# criterion benches (black_box).
 RUST_SCAN_DIRS = ("core/src", "core/benches", "browser/src", "node/src", "python/src")
 _WINDOW_CALL = "web_sys::window("
 _COVERAGE_OFF = "#[coverage(off)]"
 _BENCH_CALL = "c.bench_function("
-# The intentional no-op scaffold benchmark measures harness overhead, not
-# workload; black_box would change what it measures.
+# scaffold_noop measures harness overhead; black_box would change what it measures.
 _BENCH_EXEMPT = "scaffold_noop"
 
 

@@ -141,12 +141,6 @@ def check(root: Path) -> list[dict[str, str]]:
 
 # --- step-level pattern checks -------------------------------------------------
 
-# Ledger pitfalls that a plain grep over ci.yml steps catches mechanically:
-# bash-only syntax without `shell: bash` (Windows default shell breaks),
-# writing coverage/ without `mkdir -p coverage` (clean checkout has no dir),
-# api.github.com queries without GITHUB_TOKEN (rate limit), and path regex
-# using the single-separator class `[\\/]` instead of `[\\/]+`.
-
 _BASH_ONLY = re.compile(r"\(cd|\[\[|\$'")
 _COVERAGE_WRITE = re.compile(r"--output-path\s+\S*coverage/")
 _PATH_REGEX_ARG = re.compile(r"(?:filename-regex|regex)\s+'([^']*)'")

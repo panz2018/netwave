@@ -73,7 +73,6 @@ def test_scaffold_noop_bench_exempt(tmp_path: Path) -> None:
 
 
 def test_missing_scan_dirs_are_not_errors(tmp_path: Path) -> None:
-    # check_code_patterns only greps what exists; absent dirs mean nothing to flag.
     assert check_vocab.check_code_patterns(tmp_path) == []
 
 
@@ -87,8 +86,7 @@ def test_main_exits_0_on_real_repo(capsys) -> None:
 
 
 def test_exit_code_through_main() -> None:
-    # The process exit code is what CI consumes; pin it through runpy so the
-    # `sys.exit(main())` line is covered. Runs against the real repo, green.
+    # runpy pins the `sys.exit(main())` line; real repo is green.
     import runpy
 
     try:

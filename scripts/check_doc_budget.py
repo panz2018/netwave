@@ -185,9 +185,7 @@ def check(root: Path) -> list[str]:
         errors.append(f"{LEDGER_LABEL}: {current} lines > HEAD {head} (治理文字只降不增)")
     wc, wk = _worktree_ratio(root)
     hc, hk = _head_ratio(root)
-    # Cross-multiply instead of dividing: red iff wc/wk > hc/hk, with the
-    # zero-code denominators handled explicitly (no code lines means no
-    # ratio to exceed on that side).
+    # Cross-multiply: red iff wc/wk > hc/hk; hk == 0 means no HEAD baseline.
     if wk > 0 and (hk == 0 or wc * hk > hc * wk):
         errors.append(f"comment ratio {wc}/{wk} > HEAD {hc}/{hk} (注释比例只降不增)")
     return errors

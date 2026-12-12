@@ -4,3 +4,7 @@ packages:
   - typescript
 allowBuilds:
   esbuild: true
+permissions:
+  tsdown:
+    build: false
+    skills: false

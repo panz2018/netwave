@@ -66,6 +66,10 @@ if [ ! -x "$WASI_SDK_CLANG" ]; then
   echo "wasi-sdk clang not found at $WASI_SDK_CLANG — install it with: bash browser/scripts/install_wasi_sdk.sh" >&2
   exit 1
 fi
+# minicov's build script calls cc::Build::compiler("clang"), which resolves the
+# bare name through PATH and ignores CC; CI gets clang on PATH from the install
+# script's GITHUB_PATH write, so mirror that here.
+export PATH="$(dirname "$WASI_SDK_CLANG"):$PATH"
 if ! command -v wasm-bindgen >/dev/null 2>&1; then
   echo "wasm-bindgen not found — install it with: bash browser/scripts/install_wasm_bindgen_cli.sh" >&2
   exit 1
