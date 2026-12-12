@@ -151,30 +151,22 @@ pub enum TouchstoneError {
     /// interleaved real+imag pair).
     #[error("dimension mismatch: data length {data_len} != npoints {npoints} × nports² {nports_sq} × 2", nports_sq = nports * nports)]
     DimensionMismatch {
-        /// Actual data length.
         data_len: usize,
         /// Expected frequency point count.
         npoints: usize,
-        /// Port count.
         nports: usize,
     },
     /// A numeric token stream is not divisible by the stride `1 + 2×nports²`
     /// (noise rows mixed in break divisibility → hard error).
     #[error("token count {len} is not divisible by stride {stride} (1 + 2×nports²)")]
     StrideDivisibility {
-        /// Total numeric token count.
         len: usize,
         /// Expected stride `1 + 2×nports²`.
         stride: usize,
     },
     /// `z0` length is neither 1 (shared) nor `nports` (per-port).
     #[error("invalid z0 length {len}: must be 1 or nports {nports}")]
-    Z0Shape {
-        /// Actual z0 length.
-        len: usize,
-        /// Port count.
-        nports: usize,
-    },
+    Z0Shape { len: usize, nports: usize },
     /// A malformed token on a `#` option line or data section.
     #[error("syntax error: invalid token {token:?}")]
     Syntax {
@@ -206,7 +198,6 @@ pub enum TouchstoneError {
     /// An HTTP fetch failed; the failure reason is quoted verbatim.
     #[error("fetch failed for {url}: {reason}")]
     Fetch {
-        /// The requested URL.
         url: String,
         /// The transport/status failure, verbatim.
         reason: String,
@@ -222,10 +213,7 @@ pub enum TouchstoneError {
     /// A filename did not match the Touchstone extension grammar and no
     /// explicit nports was supplied.
     #[error("filename {filename:?} has no .[szygh]Np extension: pass nports explicitly")]
-    NportsNoMatch {
-        /// The offending filename.
-        filename: String,
-    },
+    NportsNoMatch { filename: String },
     /// The file has no `#` option line. The spec requires one ("each
     /// Touchstone data file shall contain an option line"); individual
     /// keywords inside it may be omitted (spec defaults GHz / S / MA /
@@ -1057,7 +1045,6 @@ impl Touchstone {
         .expect("Z valid for any port count")
     }
 
-    /// Y property.
     pub fn y(&self) -> Vec<f64> {
         Self::s_to_domain(
             &self.s,
@@ -1364,17 +1351,14 @@ impl Touchstone {
         })
     }
 
-    /// Port count.
     pub fn nports(&self) -> u32 {
         self.nports
     }
 
-    /// File stem without extension.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// Merged comment text.
     pub fn comments(&self) -> &str {
         &self.comments
     }
@@ -1384,12 +1368,10 @@ impl Touchstone {
         &self.version
     }
 
-    /// Original parameter domain (metadata).
     pub fn parameter(&self) -> TouchstoneParameter {
         self.parameter
     }
 
-    /// Path/URL → filename with extension (last path segment).
     pub fn filename_from_path(path: &str) -> String {
         std::path::Path::new(path)
             .file_name()
@@ -1408,7 +1390,6 @@ impl Touchstone {
         }
     }
 
-    /// Filename → port count from the Touchstone extension grammar.
     /// No match is an error guiding the caller to pass nports explicitly.
     pub fn nports_from_filename(filename: &str) -> Result<usize, TouchstoneError> {
         match Self::ext_match(filename) {

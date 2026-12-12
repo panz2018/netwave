@@ -72,13 +72,9 @@ impl FromStr for FrequencyUnit {
 pub enum FrequencyUnit {
     /// Hertz, 10^0 — the canonical storage unit of the frequency axis.
     Hz,
-    /// Kilohertz, 10^3.
     kHz,
-    /// Megahertz, 10^6.
     MHz,
-    /// Gigahertz, 10^9.
     GHz,
-    /// Terahertz, 10^12.
     THz,
 }
 
@@ -142,13 +138,9 @@ impl FromStr for WavelengthUnit {
 pub enum WavelengthUnit {
     /// Metre, 10^0 — the canonical SI unit of wavelength.
     m,
-    /// Centimetre, 10^-2.
     cm,
-    /// Millimetre, 10^-3.
     mm,
-    /// Micrometre, 10^-6.
     um,
-    /// Nanometre, 10^-9.
     nm,
 }
 

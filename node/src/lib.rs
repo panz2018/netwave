@@ -40,7 +40,6 @@ fn resolve_freq_unit(u: Either<u8, String>) -> Result<FrequencyUnit> {
     }
 }
 
-/// Resolve a `WavelengthUnit` (same shape as [`resolve_freq_unit`]).
 fn resolve_wl_unit(u: Either<u8, String>) -> Result<WavelengthUnit> {
     match u {
         Either::A(n) => WavelengthUnit::from_ordinal(n)
