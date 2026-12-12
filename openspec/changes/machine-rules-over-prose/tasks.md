@@ -14,7 +14,7 @@
 
 ## 3. 账本退役提醒闸门（TDD：先红后绿）
 
-- [ ] 3.1 `账本退役17条`：先写 `scripts/tests/test_check_ll_retire.py` fixture 用例（复发检测引现存命令且无保留判定→红、有 `保留判定：<理由>` 行→绿、引不存在命令→绿），实现未存在故必失败 验证: `pnpm check:py`
+- [ ] 3.1 `账本退役逐条核对`：先写 `scripts/tests/test_check_ll_retire.py` fixture 用例（复发检测引现存命令且无保留判定→红、有 `保留判定：<理由>` 行→绿、引不存在命令→绿），实现未存在故必失败 验证: `pnpm check:py`
 - [ ] 3.2 `保留判定行出口`：实现 `scripts/check_ll_retire.py`——解析各分片「复发检测」字段反引号 token，命令/路径存在且条目无保留判定行即 exit 1；`保留判定` 理由真实性归 review 写进 docstring 已知盲区 验证: `python3 scripts/check_ll_retire.py`
 - [ ] 3.3 `check_doc_budget.py`（绝对行数档）与 `check_ll_retire.py` 接入 `pnpm check:meta` 聚合入口，CONTRIBUTING.md 闸门清单各加一行命令名（注释比例档随组 7 压缩同笔接入，理由见 design.md） 验证: `pnpm check:meta`
 
@@ -38,7 +38,7 @@
 
 ## 6. 账本退役与文档压缩
 
-- [ ] 6.1 `账本退役17条`：按 design.md 映射表删 17 条正文与 `INDEX.md` 对应行（不留墓碑），逐条附判据②证据；退役提醒闸门当场验收其余条目全绿 验证: `python3 scripts/check_ll_retire.py`
+- [ ] 6.1 `账本退役逐条核对`：按 design.md 映射表删已批 8 条正文与 `INDEX.md` 对应行（不留墓碑），逐条附判据②证据；退役提醒闸门当场验收其余条目全绿 验证: `python3 scripts/check_ll_retire.py`
 - [ ] 6.2 `保留判定行出口`：LL-101/111/028/029/046/057 六条各加 `保留判定：<理由>` 行 验证: `python3 scripts/check_ll_retire.py`
 - [ ] 6.3 AGENTS.md 重述压指针、config.yaml 重复流程正文删除、CONTRIBUTING 与子 README 互抄句改指针 验证: `pnpm check:md`
 - [ ] 6.4 `命名问题零新增`：确认本 change 账本零新增条目、无代号闸门——命名纠正引用 LL-075，防线=上下文瘦身本身 验证: `python3 scripts/check_ll_refs.py`

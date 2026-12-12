@@ -333,25 +333,6 @@
   `target`/`target-wasm`/`node_modules`/`.venv`/`.git`/`dist`/`coverage`）有输出
   即中招；覆盖率报告数字可疑时先跑这条再看代码
 
-### LL-105 嵌套 uv 工程缺 pytest 表致上溯，覆盖率地板静默量整仓
-
-- 犯过：`python/pyproject.toml` 无 `[tool.pytest.ini_options]`，pytest 上溯采用
-  仓库根配置（`cd python && uv run pytest` 的 rootdir/configfile 都是根
-  `pyproject.toml`，pytest 头部实证）；根 `addopts` 的裸 `--cov` 经 pytest-cov
-  `_prepare_cov_source` 把 source 置空（=测全部），覆盖命令行 `--cov=netwave`，
-  于是 python 地板实际测量 `tests/`＋`conftest.py`＋根 `scripts/versions`；
-  地板 0→100（`053b86f`）后该 job 本应红（实测 401 语句缺 1 = 99.75%，缺行
-  `python/tests/test_frequency_unit.py:32` 的防御 `raise`）却无人察觉，直到
-  本 change 给 `python/` 加 conftest 把数字压到 87% 才暴露
-- 规则：嵌套 uv 工程 MUST 自带 `[tool.pytest.ini_options]`（阻断上溯）与钉住
-  `run.source` 的 `[tool.coverage]`（各测各的）；范围与阈值只写该工程配置文件，
-  CI 不重复传参（同根配置注释立的规矩：不在 `package.json`/`ci.yml` 复制）。
-  机器强制落 `scripts/check_py.py` 第 4 条规则（缺 pytest 表 / 有
-  `[tool.coverage]` 却缺 `run.source` 均报错）
-- 复发检测：`python3 scripts/check_py.py`；改任何 `pyproject.toml` 后 MUST 贴
-  覆盖率**文件清单**作证据（只看百分比看不出范围错，同 LL-094）；新工程报
-  "覆盖率不达标"而代码没动，先查范围是否被撑大
-
 ### LL-107 跨版本共享模块的顶层 import 受最低版约束，新标准库须函数内延迟导入
 
 - 犯过：`python/conftest.py` 为取 `SKIP_DIRS` 常量而 import `lib.repository`，

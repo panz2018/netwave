@@ -61,32 +61,36 @@ governance spec、lessons-learned 账本目录合计（含 INDEX）、`AGENTS.md
 
 ### 账本退役映射表（判据②证据=现存闸门单测/命令）
 
-退役 17 条（正文与 INDEX 行同删，不留墓碑）：
+逐条按 lessons-learned spec 三判据核对后，人工圈定"闸门/测试真拦得住且正文无
+闸门管不到的额外纪律"的 8 条先退役（正文与 INDEX 行同删，不留墓碑）。原全景表
+"退役 17 条"是初判，逐条实测后大量对不上判据②（见下"未退役"），故收缩为 8：
 
-| LL     | 去向判据证据                                                           |
-| ------ | ---------------------------------------------------------------------- |
-| LL-005 | `scripts/check_commands.py` 强制文档命令存在（test_check_commands.py） |
-| LL-010 | `scripts/check_py.py` encoding 检查（test_check_py.py）                |
-| LL-032 | `check_md.py` STAGE WORD/VERSION TAG/DECISION TAG（test_check_md.py）  |
-| LL-015 | `pnpm test:cross` 对拍红即拦布局漂移                                   |
-| LL-016 | `pnpm test:cross` 对拍红即拦绑定搬运漂移                               |
-| LL-019 | `pnpm test:cross` 触碰 core 后四端不一致即红                           |
-| LL-024 | `pnpm test:cross` 改 core 未重建绑定即红                               |
-| LL-044 | `pnpm check:rs` clippy `-D warnings` 特性互斥即红                      |
-| LL-076 | `check_py.py` single SKIP_DIRS 检查（test_check_py.py）                |
-| LL-078 | `scripts/tests/test_offline_guard.py` 钉死拦截点                       |
-| LL-088 | `python/tests/test_touchstone_class.py` 钉死 memoryview 行为           |
-| LL-102 | `.githooks/pre-commit` 自动跑 check（LL-115 同族）                     |
-| LL-104 | `check_proposal.py` guidance 锚点覆盖检查（test_check_proposal.py）    |
-| LL-105 | `check_py.py` project scoping 检查（test_check_py.py）                 |
-| LL-107 | `scripts/tests/test_repository_import.py` 钉死延迟导入                 |
-| LL-113 | `check:py` 绊线测试钉死 guidance 锚点联动                              |
-| LL-115 | `.githooks/pre-commit` prepare 自动装 + 钩子强制                       |
+| LL     | 去向判据证据（现存执法者 + 单测用例名）                                                                                           |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
+| LL-010 | `check_py.py` encoding 检查：`test_read_text_without_encoding_is_error`、`test_text_open_without_encoding_is_error`               |
+| LL-044 | 编译器 `cargo clippy --workspace -D warnings`（`pnpm check:rs`）：互斥属性写错即编译红                                            |
+| LL-054 | `node/test/frequency-unit.test.ts` 读 `FrequencyUnit.GHz`，生成 mjs 丢枚举即红（test:node）                                       |
+| LL-078 | `scripts/tests/test_offline_guard.py` 钉死 getaddrinfo 拦截点（每次 pytest 跑）                                                   |
+| LL-088 | `python/tests/test_touchstone_class.py` buffer 三件套 + numpy 拒绝用例；用错 API 编译红                                           |
+| LL-104 | `check_proposal.py` guidance 锚点覆盖：`test_missing_one_anchor_is_error`                                                         |
+| LL-105 | `check_py.py` project scoping：`test_nested_project_without_pytest_table_is_error`、`test_coverage_floor_without_source_is_error` |
+| LL-113 | 绊线测试 `test_anchors_mirrored_in_config_yaml`（check:py 必跑，pre-commit+CI 双兜）                                              |
 
-保留 6 条（加 `保留判定：<理由>` 行）：LL-101（无闸门强制"验证 clean 真生效"，
-test:rs 只是发现场景）、LL-111（profraw 污染无执法者）、LL-028（archive sync
-去重属流程语义）、LL-029（许可表 GPL 不开源部分语义）、LL-046/LL-057（度量
-纪律语义，CI 命令形态部分已被配置钉死）。
+未退役（逐条核对后判据②不成立，留待后续单独议，不在本 change 删）：
+
+- LL-005：复发检测自陈"先记账不上闸"，引用的 `check_artifact_commands.py` 不存在；
+  `check_commands.py` 只查 pnpm 脚本名/路径，不查 cargo/openspec 子命令——待落门禁。
+- LL-019/LL-024：`test_cross.sh` 自陈"never rebuilds"，只在产物缺失时报错，陈旧
+  产物对拍反而通过——机器拦不住，保留。
+- LL-032：只门禁化"阶段N/stage/phase"，"方案一二三"讨论代号与日期戳无闸门——规则宽于闸门。
+- LL-102/LL-115：核心是不可见空白/过程纪律，连 markdownlint 都不一定抓得到 NBSP；
+  pre-commit 钩子无单测证明——属"何时跑闸门"的纪律，保留。
+- LL-015/LL-016：布局/零拷贝核心有对拍与 `test_from_data_s_view_is_zero_copy` 拦，
+  但"期望值独立计算""maturin 打包/版本配对"细节未门禁化——部分门禁，待定。
+- LL-076/LL-107：各只一半被拦（SKIP_DIRS 有闸门、版本解析第二套靠 review；
+  `test_repository_import.py` 只钉 `repository.py` 一模块）——部分门禁，待定。
+- LL-101/LL-111/LL-028/LL-029/LL-046/LL-057：引用的是检测语境不是执法者，保留。
+  其中 LL-057 复发检测写"出现 `--fail-under-lines 100` 即红"，但全仓无脚本拦该串——待落门禁。
 
 ### 删除与闸门同笔提交
 

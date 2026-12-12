@@ -29,7 +29,7 @@ one over every nested pyproject.toml.
    in the AST, so flagging no-else chains would false-positive on filters;
    discriminators missing an else are caught by review instead.
 
-2. explicit-encoding (LL-010) — `read_text()` and text-mode `open()` MUST pass
+2. explicit-encoding — `read_text()` and text-mode `open()` MUST pass
    `encoding=`; a missing one silently depends on the platform locale and
    breaks on non-ASCII content (Windows cp1252). Binary access is exempt:
    `read_bytes()` and `open()` whose mode contains `b`.
@@ -117,7 +117,7 @@ def _has_encoding_kw(call):
 
 
 def check_encoding(tree, rel):
-    """LL-010: text reads/writes must pin encoding; binary access is exempt."""
+    """Text reads/writes must pin encoding; binary access is exempt."""
     errs = []
     for node in ast.walk(tree):
         if not isinstance(node, ast.Call):

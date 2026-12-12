@@ -52,16 +52,6 @@
 - 复发检测：反向验证类脚本内置 `find … -name __pycache__ -exec rm -rf`；
   暂不可 CI 门禁化（仅影响本地验证流程）
 
-### LL-078 测试离线防护点在 socket.getaddrinfo 非 socket.socket
-
-- 犯过：`scripts/tests/conftest.py` 首版 autouse fixture patch
-  `socket.socket`，smoke 用例仍失败——urllib 经
-  `socket.create_connection` 内部直接引用类，patch 模块属性拦不住
-- 规则：离线咽喉点选 `socket.getaddrinfo`（所有出网 TCP 连接必经域名
-  解析）；子进程不走 socket，由测试内替换 `run_cmd` 类 helper 覆盖
-- 复发检测：`scripts/tests/test_offline_guard.py` 钉住防护生效（真联网
-  尝试必报 `network access forbidden`）
-
 ### LL-079 runpy 重执行门面时桩须打在 lib 源头模块
 
 - 实证：受控实验确认——以 `runpy.run_path(facade, run_name="__main__")`
@@ -75,20 +65,6 @@
   桩打在门面模块仍有效——两种缝各自成立，不可混用
 - 复发检测：`scripts/tests/versions/test_check_*.py::TestMainGuard` 断言
   守卫退出码，桩绑错模块时 violations 例的 `SystemExit.code` 变 0 即红
-
-### LL-088 abi3-py310 门控掉 `pyo3::buffer`，memoryview 走 `tobytes()`
-
-- 犯过：`from_bytes` 收 buffer 三件套首版 `use pyo3::buffer::PyBuffer` 编译
-  失败——`pyo3::buffer` 整模块 `#![cfg(any(not(Py_LIMITED_API), Py_3_11))]`，
-  本仓 pyo3 开 `abi3-py310`（Limited API + 3.10）两条件皆不满足；同轮
-  连带两错：0.30 的 `PyBytes::as_bytes()` 不收 `Python` 参数、
-  `PyBytes::new` 返回 `Bound` 需 `.unbind()` 才配 `Py<PyBytes>` 签名
-- 规则：abi3-py310 下 bytes-like 提取只用稳定面——`cast::<PyBytes>()` +
-  `as_bytes()`、`cast::<PyByteArray>()` + `to_vec()`、memoryview 经
-  `call_method0("tobytes")`；类型门控（cast 失败即拒）天然排除 numpy 数组，
-  与"不收 numpy uint8"裁决一致
-- 复发检测：`python/tests/test_touchstone_class.py` 的 buffer 三件套用例 +
-  numpy 拒绝用例钉住行为；`cargo clippy -p netwave-python` 编译即门禁
 
 ### LL-094 改 pytest 全局配置须当轮全量跑并贴语义范围证据
 

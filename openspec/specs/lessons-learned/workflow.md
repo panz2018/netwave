@@ -117,8 +117,8 @@
 - 规则：依赖间版本关系只认两类依据——上游官方文档声明（且由包管理器/编译器
   自身强制的，本仓不重复登记）与本仓实测记录
   （`scripts/versions/restrictions.json`）；两者皆无的配对规矩 MUST NOT 写进
-  spec/README，已存在的在触碰该节时删除。账本 LL-054 是本条在案实例，其
-  "配对升级"部分待逐条确认后退役（退役须确认，见 lessons-learned spec）
+  spec/README，已存在的在触碰该节时删除（账本曾登记的 napi 配对升级实例
+  已按判据退役）
 - 复发检测：review Standards 轴对新增/照搬的"必须同升/配对"句子逐条索要
   官方 URL 或本仓实测证据，给不出即打回
 
@@ -293,22 +293,6 @@
   是否有 `check:md` 退出码 0 证据；CI lint 报 MD009/MD012/MD010 等空白类
   错误而本地曾"绿"，即本地漏跑或修复未覆盖不可见字符，按本条补跑
 
-### LL-104 写 tasks.md 只抄 rules.tasks，漏掉同文件 operations.apply.guidance
-
-- 犯过：本 change 提案首版 `tasks.md` 的收尾任务只映射
-  `openspec/config.yaml` 的 `rules.tasks`，漏了同文件
-  `operations.apply.guidance` 规定的 apply 态只读体检一步；人工追问
-  "怎么缺少了 health-check spec 的 apply 态"才发现（2026-11-15）
-- 根因：把 config.yaml 当成"按 artifact 分段取用"的文件，实际它是
-  rules（写工件时）＋ operations（跑流程时）两套并存；只取一套 = 流程残缺
-- 规则：写 `tasks.md` 时 MUST 把同文件 `operations.apply.guidance` **逐条**映射为
-  收尾任务并逐条核对不遗漏（与 `rules.tasks` 同等地位）；步骤锚点仍按 LL-089
-  对齐，不把后置动作前移
-- 复发检测：由 `scripts/check_proposal.py` 机器强制——config.yaml
-  `operations.apply.guidance` 锚点标记定义的全集逐条须出现在 `tasks.md`
-  打勾任务行，缺项即红（只查存在性不数次数；明示跳过写同行含锚点 + 跳过 +
-  ISO 日期即放行）；`pnpm check:meta` 命中即本条复发
-
 ### LL-108 解析工具输出的正则须对真实输出实测，夹具臆造动词致闸门假绿
 
 - 犯过：`check_outdated.py` 的 `count_uv_changes()` 用
@@ -327,23 +311,6 @@
   标注（命令+版本+真实输出行）；夹具动词/格式无实测出处即打回。闸门报 0
   而对应 `pnpm outdated`/`cargo`/`uv` 原始输出有变更行，即本条复发
   （同族 LL-083 取证、LL-093 口径漂移假绿、LL-099 穷举实测）
-
-### LL-113 改 config.yaml apply-guidance 锚点须跑全量 check，不能只跑门禁脚本
-
-- 犯过：给 `openspec/config.yaml` 的 `operations.apply.guidance` 加第 7 个锚点
-  `旧名清零` 时，只跑了门禁脚本 `check_proposal.py`（绿）便提交，CI lint job 的
-  `pnpm check:py` 报红——`scripts/tests/test_check_proposal.py` 的 `ALL` fixture
-  与绊线测试 `test_anchors_mirrored_in_config_yaml` 硬编码了锚点列表，未同步
-  （2026-11-24）
-- 根因：门禁脚本与其测试夹具是两个独立工件，门禁绿 ≠ 测试绿；锚点列表在
-  config.yaml（真相源）与测试夹具两处镜像，绊线测试正是为拦「加锚点忘同步」而设，
-  只跑门禁等于绕过了绊线。本条是 LL-034「改动波及面必须改全」的具体实例
-  （改了门禁脚本、漏改它的测试夹具）
-- 规则：增删改名 `config.yaml` 的 apply-guidance 锚点（或任何被门禁脚本与测试
-  双向镜像的事实）时，MUST 跑 `pnpm check`（含 `check:py` 的锚点绊线测试），
-  MUST NOT 只跑 `check_proposal.py` 门禁脚本本身
-- 复发检测：改 config.yaml 锚点后 CI lint job 的 `test_anchors_mirrored_in_config_yaml`
-  报红即本条复发；本地提交前 `pnpm check` 全绿可拦截
 
 ### LL-114 一条 guidance 塞多子步骤共用一个锚点 = 门禁只认锚点存在性 = 子步骤成软约束必漏
 

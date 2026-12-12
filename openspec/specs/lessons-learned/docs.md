@@ -21,13 +21,6 @@
 - 规则：写文件的脚本输出含完整文件路径
 - 复发检测：可门禁化——脚本输出断言测试
 
-### LL-010 读非 ASCII 文件显式 utf-8
-
-- 犯过：Windows cp1252 读含中文 manifest 抛 `UnicodeDecodeError`（`89e28f2`）
-- 规则：所有 `read_text()`/`open()` 显式 `encoding="utf-8"`
-- 复发检测：已落闸门 `scripts/check_py.py`（AST 查 `read_text()` 与文本模式
-  `open()` 缺 `encoding=`，二进制豁免）；`write_text()` 不在本条口径内
-
 ### LL-028 sync 后 archive 会重复追加 delta
 
 - 犯过：手动 sync 后再跑 `openspec archive`，CLI 二次应用 delta，
@@ -65,7 +58,7 @@
 
 - 犯过：散文复述机器工件拥有的清单，机器清单一变散文即烂——本会话现场抓到
   两处以上：`openspec/config.yaml` 里手抄的 apply-guidance 锚点枚举与真实
-  guidance 标记脱节（LL-104 的锚点段烂约 20 天）；ci-matrix 描述里的覆盖率
+  guidance 标记脱节（锚点段烂约 20 天）；ci-matrix 描述里的覆盖率
   范围句与 `pyproject.toml` 的 source 列表脱节（烂 20 天）；`scripts/README`
   的报告清单与实际调用方（4 处）不符。与 LL-076「同一知识两份清单必漂移」
   同族，本条专指散文抄配置/代码的场景

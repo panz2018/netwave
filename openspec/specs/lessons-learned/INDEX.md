@@ -10,7 +10,6 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-004 | ci         | CI 改动先本地模拟每格，禁止 push-and-pray                                                                     |
 | LL-005 | docs       | 让人执行的命令先自己验证存在                                                                                  |
 | LL-006 | docs       | 脚本输出写绝对路径                                                                                            |
-| LL-010 | docs       | 读非 ASCII 文件显式 `encoding="utf-8"`                                                                        |
 | LL-011 | ci         | Windows `GITHUB_PATH` 用原生路径且安装/使用分 step                                                            |
 | LL-013 | ci         | release API 查询带 `GITHUB_TOKEN`；`env:` 含表达式用 block                                                    |
 | LL-014 | python     | pyo3 venv 三件套 `VIRTUAL_ENV`/`PYO3_PYTHON`/`LD_LIBRARY_PATH`                                                |
@@ -33,14 +32,12 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-040 | ci         | 合并只走 PR 禁直推 main；PR 用 git credential helper 建                                                       |
 | LL-041 | ci         | 钉版 toolchain 后组件与目标要补装到激活工具链（component/target add）                                         |
 | LL-042 | core       | 精确常量比较逐 bit ==，不引用 core_tol（容差只管计算结果）                                                    |
-| LL-044 | core       | clippy --workspace 特性统一：napi/wasm 属性须 not() 互斥门控                                                  |
 | LL-046 | core       | 绑定宏 glue 计入 core 覆盖率，属性+导入须 not(coverage) 剥离                                                  |
 | LL-047 | ci         | 跨端一致性检查归构建各端产物的集成步骤，勿下沉单端测试段                                                      |
 | LL-048 | ci         | 跨平台步骤用 bash 子 shell 语义须钉 `shell: bash`（Win 默认 PS）                                              |
 | LL-050 | typescript | 入口全下沉 core 后 glue 须 `extern crate netwave` 强制链接                                                    |
 | LL-051 | typescript | napi 跨端整数返回用 u32，usize→bigint 破坏三端类型平价                                                        |
 | LL-052 | core       | 泛化表≠泛化分发：wasm 导出恒单条 `call`，加方法只改资源 match                                                 |
-| LL-054 | typescript | napi-cli 与 napi crate 配对升级，升级后 grep 生成 mjs 枚举名                                                  |
 | LL-057 | core       | `--fail-under-lines` 读 report 恒差，100% 闸门读 codecov.json                                                 |
 | LL-061 | workflow   | openspec apply 连续跑完不等催，仅真阻塞才停                                                                   |
 | LL-062 | core       | worker 内无 `window`，wasm 取全局走 `js_sys::global()` 转 scope                                               |
@@ -54,7 +51,6 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-075 | workflow   | 照搬旧文须按现行规则洗词，黑话不随复制复活（豁免须注明去向）                                                  |
 | LL-076 | workflow   | 同一知识两份清单必漂移，共用常量/算法收编 lib 单一来源（同 LL-034）                                           |
 | LL-077 | python     | 同秒等长还原源文件后 pytest 跑陈旧字节码，还原后清 `__pycache__`                                              |
-| LL-078 | python     | 测试离线防护点在 `socket.getaddrinfo`，patch `socket.socket` 拦不住 urllib                                    |
 | LL-079 | python     | runpy 重执行门面按 sys.modules 重绑定，桩须打 lib 源头模块非门面                                              |
 | LL-080 | workflow   | "必须配套升级"须有官方出处或本仓实测，否则不得写入 spec/已写入者删除                                          |
 | LL-081 | ci         | 收紧依赖版本范围只抬下界，禁加未实测上界或扩大未实测放行面                                                    |
@@ -64,7 +60,6 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-085 | ci         | `~/.cargo/bin` 遮蔽 `~/.local/bin`，直装工具升级后须 `which` 确认命中新版                                     |
 | LL-086 | workflow   | 跨机器钉版须自动生效（干净终端实测），`.nvmrc` 被动声明不算钉版                                               |
 | LL-087 | workflow   | 多段报告禁 tail 截断后下"无问题"结论，须看 SUMMARY 总览行或完整输出                                           |
-| LL-088 | python     | abi3-py310 门控掉 `pyo3::buffer`，memoryview 走 `tobytes()`、PyBytes 0.30 签名                                |
 | LL-089 | workflow   | 流程规则只写本步动作并核对步骤锚点，禁前移后置动作/复述 commit                                                |
 | LL-090 | workflow   | 规划/设计文档的名字是未来接口提案，禁按现行 spec 判冲突（先判句子的时态）                                     |
 | LL-091 | ci         | llvm-cov show-env 泄漏污染构建致假失败：子 shell 内用+清独立 target+env -i 复跑                               |
@@ -80,14 +75,11 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-101 | ci         | llvm-cov clean 缺 CACHEDIR.TAG 静默跳过：旧插桩二进制污染报告，重跑前须验 clean 真生效                        |
 | LL-102 | workflow   | 改完 .md 必跑 check:md：编辑工具向 CJK markdown 注入 NBSP/尾随空格，肉眼拦不住                                |
 | LL-103 | ci         | profraw 散落在 target 外 = 采集链断：harness/CI 首尾先删后报错，不留开关                                      |
-| LL-104 | workflow   | 写 tasks.md 须逐条映射同文件 operations.apply.guidance，只抄 rules.tasks 会漏收尾体检                         |
-| LL-105 | ci         | 嵌套 uv 工程缺 pytest 表致上溯，裸 --cov 覆盖 --cov=pkg 使地板静默量整仓                                      |
 | LL-107 | ci         | 低版运行环境 import 的模块顶层禁新标准库（tomllib 3.11+）：解析类 import 落函数内延迟导入                     |
 | LL-108 | workflow   | 解析命令输出的正则须对真实输出实测，夹具臆造动词致闸门假绿（同族 083/093/099）                                |
 | LL-109 | ci         | 升级 rustc 后覆盖率新增缺行须逐行判可达性：可达补测试，构造性不可达落 gate 模式豁免，禁笼统归因版本 bug       |
 | LL-111 | ci         | 正确性闸门复用上游覆盖率步骤的插桩产物，运行即写 profraw 污染下一入口：先 LLVM_PROFILE_FILE=/dev/null         |
 | LL-112 | ci         | llc target 名须映射 rustc host arch：x86_64→x86-64（连字符），单 OS 复现不了                                  |
-| LL-113 | workflow   | 改 config.yaml apply-guidance 锚点须跑全量 `pnpm check`（含 check:py 绊线测试），只跑门禁脚本会漏改测试夹具   |
 | LL-114 | workflow   | 一条 guidance 多子步骤共用一锚点=门禁只认存在性=子步骤软约束必漏：一锚点只授一种可检测失败                    |
 | LL-115 | workflow   | 新增文件后没重跑全量 `pnpm check` 就提交带病推远端：已由 `.githooks/pre-commit` 强制（prepare 自动装）        |
 | LL-118 | workflow   | 复述/执行前须能加引号引用用户原话，引不出=指令不存在：禁凭空给用户加指令（不可门禁化）                        |
