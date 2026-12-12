@@ -62,19 +62,20 @@ governance spec、lessons-learned 账本目录合计（含 INDEX）、`AGENTS.md
 ### 账本退役映射表（判据②证据=现存闸门单测/命令）
 
 逐条按 lessons-learned spec 三判据核对后，人工圈定"闸门/测试真拦得住且正文无
-闸门管不到的额外纪律"的 8 条先退役（正文与 INDEX 行同删，不留墓碑）。原全景表
-"退役 17 条"是初判，逐条实测后大量对不上判据②（见下"未退役"），故收缩为 8：
+闸门管不到的额外纪律"的 9 条先退役（正文与 INDEX 行同删，不留墓碑）。原全景表
+"退役 17 条"是初判，逐条实测后大量对不上判据②（见下"未退役"），故收缩为 9：
 
-| LL     | 去向判据证据（现存执法者 + 单测用例名）                                                                                           |
-| ------ | --------------------------------------------------------------------------------------------------------------------------------- |
-| LL-010 | `check_py.py` encoding 检查：`test_read_text_without_encoding_is_error`、`test_text_open_without_encoding_is_error`               |
-| LL-044 | 编译器 `cargo clippy --workspace -D warnings`（`pnpm check:rs`）：互斥属性写错即编译红                                            |
-| LL-054 | `node/test/frequency-unit.test.ts` 读 `FrequencyUnit.GHz`，生成 mjs 丢枚举即红（test:node）                                       |
-| LL-078 | `scripts/tests/test_offline_guard.py` 钉死 getaddrinfo 拦截点（每次 pytest 跑）                                                   |
-| LL-088 | `python/tests/test_touchstone_class.py` buffer 三件套 + numpy 拒绝用例；用错 API 编译红                                           |
-| LL-104 | `check_proposal.py` guidance 锚点覆盖：`test_missing_one_anchor_is_error`                                                         |
-| LL-105 | `check_py.py` project scoping：`test_nested_project_without_pytest_table_is_error`、`test_coverage_floor_without_source_is_error` |
-| LL-113 | 绊线测试 `test_anchors_mirrored_in_config_yaml`（check:py 必跑，pre-commit+CI 双兜）                                              |
+| LL     | 去向判据证据（现存执法者 + 单测用例名）                                                                                               |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------- |
+| LL-010 | `check_py.py` encoding 检查：`test_read_text_without_encoding_is_error`、`test_text_open_without_encoding_is_error`                   |
+| LL-044 | 编译器 `cargo clippy --workspace -D warnings`（`pnpm check:rs`）：互斥属性写错即编译红                                                |
+| LL-054 | `node/test/frequency-unit.test.ts` 读 `FrequencyUnit.GHz`，生成 mjs 丢枚举即红（test:node）                                           |
+| LL-078 | `scripts/tests/test_offline_guard.py` 钉死 getaddrinfo 拦截点（每次 pytest 跑）                                                       |
+| LL-088 | `python/tests/test_touchstone_class.py` buffer 三件套 + numpy 拒绝用例；用错 API 编译红                                               |
+| LL-104 | `check_proposal.py` guidance 锚点覆盖：`test_missing_one_anchor_is_error`                                                             |
+| LL-105 | `check_py.py` project scoping：`test_nested_project_without_pytest_table_is_error`、`test_coverage_floor_without_source_is_error`     |
+| LL-113 | 绊线测试 `test_anchors_mirrored_in_config_yaml`（check:py 必跑，pre-commit+CI 双兜）                                                  |
+| LL-028 | markdownlint MD024（`check:md` 启用）：实测造重复 `### Requirement: dup` 标题即报 MD024 红、退出码 1，正是本坑后果（spec 重复需求块） |
 
 未退役（逐条核对后判据②不成立，留待后续单独议，不在本 change 删）：
 
@@ -89,8 +90,13 @@ governance spec、lessons-learned 账本目录合计（含 INDEX）、`AGENTS.md
   但"期望值独立计算""maturin 打包/版本配对"细节未门禁化——部分门禁，待定。
 - LL-076/LL-107：各只一半被拦（SKIP_DIRS 有闸门、版本解析第二套靠 review；
   `test_repository_import.py` 只钉 `repository.py` 一模块）——部分门禁，待定。
-- LL-101/LL-111/LL-028/LL-029/LL-046/LL-057：引用的是检测语境不是执法者，保留。
+- LL-101/LL-029/LL-046/LL-057：引用的是检测语境不是执法者，保留。
   其中 LL-057 复发检测写"出现 `--fail-under-lines 100` 即红"，但全仓无脚本拦该串——待落门禁。
+
+落地补记：退役提醒闸门实跑标记 9 条（LL-015/016/019/024/029/076/107/111/115——
+复发检测引用现存 `pnpm` 脚本、`scripts/*.py` 或测试路径），各按上述"只拦一半"
+分析补 `保留判定：<理由>` 行作出口；LL-029 的 `check:meta` 属现存执法者故也被
+标记，理由=GPL 混入检测未立项。
 
 ### 删除与闸门同笔提交
 
@@ -105,6 +111,21 @@ HEAD 对比——闸门自身落地那一笔只加 `scripts/` 代码不动受管
 对账基线（HEAD 实测，组 2 落地时记录）：governance spec 964、账本合计 1495、
 `AGENTS.md` 172、`openspec/config.yaml` 94、`CONTRIBUTING.md` 127。组 5–6 触碰
 受管文档时，该笔 MUST 使对应目标 ≤ 上述值；组 2–4 只动 `scripts/`，不触红。
+（账本退役与保留判定行提交后 HEAD 已移动，闸门按当前 HEAD 对比，上列为立案时
+快照。）
+
+### sync 直改实测收缩（Plan 初判"九个/27 个"不成立）
+
+逐条核对 governance spec 全部 Requirement 后，正文仍重述闸门判据的只有三个：
+「提案工件必带三节」（全量重述 check_proposal 判据，压成意图+指针，删 4 个
+重述闸门行为的 Scenario）、「治理脚本覆盖率确定性」（两 Scenario 与正文互抄，
+合一）、「代码只写使用信息」（7 类标记明细删除，契约=check_comments 实现+
+单测命名，删 8 个重述 Scenario、留 2 个分层判据 Scenario）；账本 spec
+「可门禁化条目转 check 脚本」补 `check_ll_retire.py` 指针并删 2 个被闸门承载
+的 Scenario。其余候选（文档引用有效性、打勾须机器证据、语言分区、apply
+guidance、决定捕获）实测已是"意图+指针+单 Scenario"形态，无压缩空间——
+不凑 Plan 初判数字。删除的 Scenario 标题删前逐个 grep 全仓零入链（archive
+内的历史副本不算活引用）。
 
 ## Risks / Trade-offs
 

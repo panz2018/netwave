@@ -24,10 +24,11 @@
   `check_ci.py`（四个 CI 步骤模式检查）、`check_verbs.py`（napi usize/isize）、
   `check_vocab.py`（三个代码模式检查：wasm cfg `web_sys::window()`、
   `#[coverage(off)]`、bench 缺 `black_box`）。
-- **BREAKING** 删除过时文字：账本退役逐条核对后人工圈定的 8 条（判据②证据见
-  design.md 映射表）；governance spec 九个
-  "已由脚本强制"的 Requirement 压成一句+指针、删 27 个纯叙述 Scenario（实测
-  153 行）；「代码只写使用信息」的 7 类被禁标记明细删除，契约改由
+- **BREAKING** 删除过时文字：账本退役逐条核对后人工圈定的 9 条（判据②证据见
+  design.md 映射表）；governance spec 逐条实测后收缩为三个"已由脚本强制"
+  的 Requirement 压成一句+指针、删 13 个纯叙述 Scenario（其余候选实测已是
+  意图+指针形态，不凑 Plan 初判的九个/27 个；删前逐个 grep 旧锚点零入链，
+  结论见 design.md）；「代码只写使用信息」的 7 类被禁标记明细删除，契约改由
   `scripts/tests/test_check_comments.py` 命名用例充当；AGENTS.md/config.yaml/
   CONTRIBUTING/子 README 重述压缩。Scenario 删除与改名按先例走 sync 直改主
   spec，不进 delta。
@@ -44,8 +45,8 @@
 
 - `project-governance`: 「元规则 最小规则原则」与「元规则 教学式文档与类型
   标注」MODIFIED delta（保留全部既有 Scenario，新增正文句与 Scenario）。
-  九个 Requirement 压缩与 27 个 Scenario 删除删 Scenario，delta 不支持
-  （LL-122），按先例 `2026-11-29`/`slim-governance-prose` 走 sync 直改主 spec。
+  三个 Requirement 压缩与 13 个 Scenario 删除走 sync 直改主 spec——delta 不支持
+  删 Scenario（LL-122），按先例 `2026-11-29`/`slim-governance-prose` 执行。
 - `lessons-learned`: 「被纠正即登记」MODIFIED delta（保留两个 Scenario 标题，
   改写正文与 THEN）。
 
@@ -129,8 +130,9 @@
   文字不会无限膨胀"）。
 - `账本退役逐条核对`：原"退役 17 条"是初判，逐条按三判据实测后大量对不上判据②
   （引用不存在的脚本、或执法者只拦一半）。人工圈定"闸门/测试真拦得住且正文无
-  闸门管不到的额外纪律"的 8 条先退役（LL-010/044/054/078/088/104/105/113），
-  其余留待逐条议（用户"哪几项确认可以直接删除的列出来"→"清理这些吧"）。
+  闸门管不到的额外纪律"的 9 条先退役（LL-010/028/044/054/078/088/104/105/113，
+  LL-028 经造重复标题实测 MD024 拦得住），其余留待逐条议（用户"哪几项确认
+  可以直接删除的列出来"→"清理这些吧"、"删除它"）。
   映射表与未退役理由见 design.md。
 - `保留判定行出口`：保留条目加 `保留判定：<理由>` 行作退役闸门出口，理由
   归 review 核真实性（用户确认 Q2 推荐 A）。

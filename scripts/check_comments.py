@@ -91,6 +91,7 @@ EXEMPT_DIRS = (
     "node_modules",
     "target",
     "target-wasm",
+    "target-wasm-cov",
     "dist",
     ".venv",
     ".git",
