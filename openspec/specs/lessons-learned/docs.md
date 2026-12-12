@@ -21,14 +21,6 @@
 - 规则：写文件的脚本输出含完整文件路径
 - 复发检测：可门禁化——脚本输出断言测试
 
-### LL-028 sync 后 archive 会重复追加 delta
-
-- 犯过：手动 sync 后再跑 `openspec archive`，CLI 二次应用 delta，
-  governance spec 出现重复需求块（MD024 红）
-- 规则：sync 与 archive 只选其一应用 delta；archive 自带 sync，手动
-  sync 过则归档后必须 diff 主 spec 去重
-- 复发检测：可门禁化——`pnpm check:md` MD024 重复标题即红（已生效）
-
 ### LL-029 第三方许可表与 GPL 红线
 
 - 犯过：无（预防性登记，license-compliance）
@@ -43,6 +35,7 @@
   MUST 在 rustdoc 标注出处
 - 复发检测：元数据一致性已门禁化 `pnpm check:meta`；GPL 混入检测待立项；
   review Lessons 轴对照本表
+- 保留判定：`check:meta` 只查许可元数据一致性，GPL 代码混入检测未立项，仍靠 review 对照本表
 
 ### LL-032 持久文档禁写临时名称
 

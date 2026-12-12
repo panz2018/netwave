@@ -135,7 +135,7 @@ change（出处：change `enforce-decision-capture-in-change`）。
 - 遇错误/失败当轮即启动根因循环：先扫 INDEX/账本与 spec → 定根因（区分
   代码问题还是环境问题，附证据；本地失败先 `env -i` 复跑排除污染，
   出处：LL-091）→ 落防复发（LL 或闸门）。被人工纠正同轮适用：命中旧条目
-  =引用编号并说明未遵守原因；无=新增 LL 到对应分片+INDEX。不拖到归档。
+  =引用编号并说明未遵守原因；无=先判能否落门禁根治，落不了才向人请示并按净增预算附可退役条目（唯一正文见 [lessons-learned spec「被纠正即登记」](openspec/specs/lessons-learned/spec.md#requirement-被纠正即登记)）。
 - review 三轴与可门禁化 LL 落闸门的判据，唯一正文见
   [governance spec「元规则 review 三轴」](openspec/specs/project-governance/spec.md#requirement-元规则-review-三轴)。
 

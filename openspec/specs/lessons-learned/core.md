@@ -10,12 +10,14 @@
   `re=f*100+p*10+q, im=-re` 使错位/拷贝/字节序错误破坏模式；数值测试
   期望值用同一闭式独立计算，不复用被测输出
 - 复发检测：`cargo test -p netwave` + `pnpm test:cross`
+- 保留判定：对拍只拦布局/拷贝回归，"期望值独立计算不复用被测输出"仍靠 review
 
 ### LL-019 触碰 core 后重建全部绑定
 
 - 犯过：未重建即对拍，比到陈旧产物
 - 规则：改 core 后先 `maturin develop` + `pnpm -C node build:debug`
   - `pnpm -C browser build`，再跑任何 cross-binding 比较
+- 保留判定：`test_cross.sh` 自陈 never rebuilds，陈旧产物对拍反而通过，先重建纪律仍靠 review
 - 复发检测：`pnpm test:cross` 前置于对拍；review 核对重建步骤
 
 ### LL-020 `#[coverage(off)]` 是 nightly-only

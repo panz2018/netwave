@@ -24,6 +24,7 @@
 - 犯过：未重建即测试/对拍，比到陈旧产物
 - 规则：`pnpm -C node build:debug` + `pnpm -C browser build` 先于任何测试/对拍
 - 复发检测：`pnpm test:cross` 前置重建
+- 保留判定：`test:cross` 不重建，陈旧产物通过对拍，前置重建纪律仍靠 review
 
 ### LL-025 覆盖率豁免用 v8 ignore 且逐条附理由
 

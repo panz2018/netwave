@@ -38,7 +38,11 @@ AI 检索 MUST 先扫 INDEX 再按需打开对应 scope 文件。每条条目 MU
 
 AI 被人工纠正的当轮 MUST 登记：先在账本（扫 INDEX.md 后开对应 scope 分片）
 检索同类条目——已有则该轮回复 MUST 引用编号并说明未遵守的原因；没有则 MUST
-新增 LL-NNN 条目到对应分片并同步 INDEX.md。登记 MUST NOT 推迟到归档 retro。
+NOT 直接新增文字：先判该问题能否用脚本、闸门、CI 步骤或工具参数使其不可能
+再发生——能则落门禁，代码即登记；落不了闸门才向人请示，请示时 MUST 按
+[「元规则 规则生命周期」](../project-governance/spec.md#requirement-元规则-规则生命周期)
+的净增预算同时给出本次可退役的既有条目。登记 MUST
+NOT 推迟到归档 retro。
 
 #### Scenario: 同类纠正命中旧条目
 
@@ -48,8 +52,9 @@ AI 被人工纠正的当轮 MUST 登记：先在账本（扫 INDEX.md 后开对�
 #### Scenario: 新错误即时入账
 
 - **WHEN** 人工指出的问题无同类条目
-- **THEN** 当轮账本对应 scope 分片出现新 LL 条目（含四要素）且 INDEX 同步，
-  不等待归档
+- **THEN** 当轮先给出门禁化判定——落闸门则代码承载，落不了才向人请示并附
+  本次可退役的既有条目；经请示批准入账的条目在对应 scope 分片出现（含四
+  要素）且 INDEX 同步，不等待归档
 
 ### Requirement: review 第三轴 Lessons
 
@@ -66,17 +71,10 @@ MUST 逐条对照账本（INDEX + 相关 scope 分片）检查本次改动是否
 
 每条 LL 条目登记与 review 时 MUST 回答"能否门禁化"：能转为脚本/CI 检查的
 条目 MUST 落进 `pnpm check`（或 CI 步骤），条目注明对应门禁命令；不能门禁化
-的 MUST 保留文字规则并注明原因。文字规则数量 SHOULD 随时间递减。
-
-#### Scenario: 门禁化后引用命令
-
-- **WHEN** LL 条目完成门禁化（如 utf-8 读取、断链校验）
-- **THEN** 条目"复发检测方式"写明具体 check 命令，CI 红即视为复发拦截
-
-#### Scenario: 不可门禁化留痕
-
-- **WHEN** 条目判定无法门禁化（如命名审美、契约理解类）
-- **THEN** 条目写明原因，保留文字规则供 review 第三轴人工/agent 比对
+的 MUST 保留文字规则并写明闸门未覆盖的部分。本条由 `scripts/check_ll_retire.py`
+（命令 `pnpm check:meta`）机器强制：复发检测引用现存执法者而无
+`保留判定：<理由>` 行即红；判定细节以该脚本实现为唯一真相源，本 spec 不重述。
+文字规则数量 SHOULD 随时间递减。
 
 ### Requirement: 账本条目退役
 

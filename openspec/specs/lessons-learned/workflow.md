@@ -104,6 +104,7 @@
   （`semver`/`parse_ver`/`_semver`）打回；
   `scripts/tests/test_repository.py::test_skip_dirs_cover_build_outputs`
   钉住集合内容
+- 保留判定：`check_py.py` 只钉 `SKIP_DIRS` 唯一性，`skip =` 变体清单与第二套版本解析实现仍靠 review grep
 
 ### LL-080 spec 里的"必须配套升级"规矩须有官方出处或实测，否则删除
 
@@ -348,6 +349,7 @@
   `check:ts` 的 `--error-on-warnings` 一并阻断，消除"编辑器报警、闸门放行"分裂
 - 复发检测：CI lint job 因 `pnpm check` 子命令红而 FAIL，即本条复发——查该
   提交是否绕过钩子（`-n`）或钩子未装（`git config core.hooksPath` 为空）；
+- 保留判定：pre-commit 钩子可被 `-n` 绕过，新机器 hooksPath 未装的首次核对仍靠 review
   新机器/新 agent 环境首次提交前核对 hooksPath 指向 `.githooks`
 
 ### LL-118 复述/执行前须能引用用户原话，否则视为指令不存在（凭空给用户加指令）

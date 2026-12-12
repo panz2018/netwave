@@ -24,7 +24,6 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-024 | typescript | 改 core 后重建 node/wasm 再测试                                                                               |
 | LL-025 | typescript | 覆盖率豁免 `v8 ignore` 逐条附理由                                                                             |
 | LL-026 | typescript | 容器 machine-id 须 32 位十六进制                                                                              |
-| LL-028 | docs       | archive 自带 sync，手动 sync 后须去重                                                                         |
 | LL-029 | docs       | 第三方许可表：GPL 源禁抄代码，只读思想                                                                        |
 | LL-032 | docs       | 持久文档禁写临时名称与无意义日期，只留最终结论，追溯靠 git log                                                |
 | LL-034 | ci         | 发布壳 merge_dist 需双端产物先建：node/browser build 先于合并，dts hub 防 any                                 |

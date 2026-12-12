@@ -12,10 +12,8 @@ spec; environment gotchas and implementation lessons live in the
   `pnpm fix`. Root `package.json` scripts are the single source of truth
   for command details — never restate them elsewhere. A versioned
   `.githooks/pre-commit` runs `pnpm check` before each commit and blocks on
-  failure; it is installed automatically by the root `package.json` `prepare`
-  script on `pnpm install` (sets `core.hooksPath`). It only blocks — never
-  auto-fixes. `git commit -n` bypasses it, but the CI lint job runs the same
-  `pnpm check` and still fails a broken tree.
+  failure (installed by the root `prepare` script; `git commit -n` bypasses
+  it, CI lint job still fails a broken tree).
 - **Coverage floor**: the 100% contract is governance iron rule 7; each
   language's coverage chain and its grading are owned by the test entry
   scripts and `scripts/coverage_gate.py` — read those, not this file.
@@ -29,10 +27,9 @@ spec; environment gotchas and implementation lessons live in the
   `pnpm check:meta`) validates every in-flight proposal; the contract body
   is the governance spec requirement
   [元规则 提案工件必带三节](openspec/specs/project-governance/spec.md#requirement-元规则-提案工件必带三节).
-- **Doc command existence**: `scripts/check_commands.py` (wired into
-  `pnpm check:meta`).
-- **Ledger reference cross-check**: `scripts/check_ll_refs.py` (wired into
-  `pnpm check:meta`).
+- **Meta gates** (all wired into `pnpm check:meta`):
+  `scripts/check_commands.py`, `scripts/check_ll_refs.py`,
+  `scripts/check_ll_retire.py`, `scripts/check_doc_budget.py`.
 
 ## Quick start (development)
 

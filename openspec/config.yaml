@@ -89,6 +89,6 @@ operations:
     guidance:
       - 归档前必须执行 Plan/ 瘦身检查：grep Plan/ 中与本 change 相关的条目，
         已完成/已定案的章节删除（结论已在主 spec——openspec 是结论的
-        唯一事实源，Plan/ 不留存）、与主 spec 冲突的当场指出；删除前 MUST
-        逐条核对，未完成任务行保留或迁入同文件"待办"段，禁随章节整删误伤
-        未来任务；Plan/ 只留未执行任务，终态是整目录清空（追溯靠 git log）
+        唯一事实源，Plan/ 不留存）、与主 spec 冲突的当场指出；逐条核对与
+        误伤防护判据同 apply 的 `Plan/` 步；Plan/ 只留未执行任务，终态是整
+        目录清空（追溯靠 git log）

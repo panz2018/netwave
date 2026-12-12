@@ -349,6 +349,7 @@
 - 复发检测：`scripts/tests/test_repository_import.py` 用 monkeypatch 屏蔽
   `tomllib` 后 import `lib.repository` 取 `SKIP_DIRS`，顶层 import 即红；
   review 时凡被低版运行环境 import 的模块出现新标准库顶层 import 即打回
+- 保留判定：import 测试只钉 `lib.repository` 一模块，其他被低版环境 import 的模块出现新标准库顶层 import 仍靠 review
 
 ### LL-109 升级 rustc 后覆盖率新增缺行须逐行判可达性，禁笼统归因"版本 bug"
 
@@ -382,6 +383,7 @@
   采集者，其运行产生的 profraw 无报告消费者，只会污染下一入口的 LL-103 清扫；
   抑制写出优于事后清扫（清扫会把真断链信号一并抹掉）
 - 复发检测：`pnpm test` 全链 exit 0 且 LL-103 的 profraw 扫描（剪枝 target 等）
+- 保留判定：`pnpm test` 只覆盖现有链，新增跑插桩产物的非覆盖率入口是否抑制 profraw 仍靠 review
   为空；新增跑插桩产物的非覆盖率入口时 review 核对是否已抑制 profraw 写出
 
 ### LL-112 llc target 名须映射 rustc host arch：x86_64→x86-64

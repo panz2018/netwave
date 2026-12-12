@@ -444,7 +444,9 @@ CONTRIBUTING MUST NOT 列文件清单或 `## Layout` 式结构段，只留一行
 
 每个公开函数/结构体/类 MUST 有 docs（rustdoc/docstring/JSDoc），跨模块逻辑
 与非直观实现 MUST 有行内注释，目标：不懂 RF 的读者仅凭代码内文档即可看懂
-程序为何如此编写。术语定义与公式 MUST 直接写进 docs（自包含）——编写以
+程序为何如此编写。重述签名或名字的文字不构成 docs——docs 的最低标准是含
+代码本身读不出的信息（公式来源、适用条件、容差依据、为何不用现成机制）。
+术语定义与公式 MUST 直接写进 docs（自包含）——编写以
 权威术语源为准，但 MUST NOT 以"见某书某章"代替内容。算法处 MUST 写明公式
 来源、近似/适用条件、容差依据（引用 manifest key）。全部公开 API MUST 有
 完整静态类型标注（TS 禁无差别 `any`；类型标注的机器校验以现有类型闸门为
@@ -467,106 +469,37 @@ CONTRIBUTING MUST NOT 列文件清单或 `## Layout` 式结构段，只留一行
 - **THEN** code-review Standards 轴打回，改用 README References 的书名+链接
   格式
 
+#### Scenario: 重述签名不构成 docs
+
+- **WHEN** code-review Standards 轴发现某 docs 的内容可由函数签名与名字直接
+  得出（遮住注释只看签名能得到同一句话）
+- **THEN** 该 docs 判不满足本条，要求删除或改写为含代码读不出的信息
+
 ### Requirement: 元规则 代码只写使用信息
 
 代码与配置面向最终用户。`.rs`/`.py`/`.ts` 的注释与 rustdoc/docstring/JSDoc，
-以及 `.yml`/`.yaml`/`.toml` 配置的注释，MUST 只描述当前契约（做什么、为什么、
-触发条件），MUST NOT 含任何开发过程信息。`scripts/*_allowlist.txt` 兜底白名单
-每行均为给人读的说明文本，MUST 同样纳入扫描。本规则分两层，分工明确：
+以及 `.yml`/`.yaml`/`.toml` 配置的注释与 `scripts/*_allowlist.txt` 说明文本，
+MUST 只描述当前契约（做什么、为什么、触发条件），MUST NOT 含任何开发过程信息；
+历史靠 git log 追溯。本规则分两层：
 
 - **固定形态层（门禁强制）**：`scripts/check_comments.py`（命令 `pnpm check:meta`）
-  扫描上述六类后缀的注释与 `scripts/*_allowlist.txt`，命中下列**封闭的固定形态
-  标记集**即红——这些标记机械可判、零语义歧义：
-  1. `LL-` 编号；
-  2. CI run 号（`CI run` 后接六位以上数字）；
-  3. 动词+日期归因（`Re-enabled` 后接日期、`重新启用` 后接日期、`已标定`）；
-  4. 改动名（`openspec/changes/` 含 archive 下现存目录名，动态生成）；
-  5. 指向开发文档的指针（`spec: <capability>`、铁律编号——含中文 `铁律N` 与英文
-     `ironclad rule N` / `rule N` 写法、`openspec/`、`Plan/`）；
-  6. 讨论代号（`design decision` 后接数字、`design D` 后接数字）；
-  7. 既有考古叙述短语（`replaces X`、`no longer`、`deviation filed`，
-     大小写不敏感）——沿用现行模式，扩面不削既有执法。
-     路线图数字代号（中文「阶段」后接数字、英文 `stage`/`phase` 后接数字、
-     表示"未成形的临时骨架"或"某功能稍后到来"的英文词）沿用既有模式，一并命中即红。
-     标准契约用语 `Deprecated: use X instead` 中的 `deprecated` 不属被禁标记。
-- **语义层（AI 审查承担）**：历史归因、口径变更叙述等需理解上下文才能判定的
-  考古文字（如中文"某口径已废止""原方案被推翻"式叙述、契约声明与历史归因的
-  区分）**不进任何门禁词表**，改由「元规则 review 三轴」Standards 轴承担：
-  diff 行内与被触碰文件的全文语义考古都归该轴。门禁只守固定形态，
-  语义判断不交给词表硬匹配。
+  命中封闭的固定形态标记集即红。被禁标记类别、注释判定口径（行内 `#`、字符串
+  字面量跳过）与文件级豁免白名单的完整判据，以该脚本实现与其单测命名为唯一
+  真相源，本 spec 不重述。
+- **语义层（AI 审查承担）**：需理解上下文才能判定的考古文字（历史归因、口径
+  变更叙述）不进任何门禁词表，由「元规则 review 三轴」Standards 轴承担——diff
+  行内与被触碰文件的全文语义考古都归该轴。
 
-注释判定口径：`.py` 与 `scripts/*_allowlist.txt` 中，行内 `#` 之后的内容即视为
-注释（不限于以 `#` 开头的整行）；当某 `#` 之前未转义的单引号或双引号任一为奇数个
-时，该 `#` 判定落在字符串字面量内，整行跳过不扫。其余后缀沿用"以注释前缀开头的行
-才算注释"的现行判定。
+#### Scenario: 注释写固定形态标记即红
 
-**文件级豁免**（白名单，白名单之外零豁免）：`pnpm-lock.yaml`（生成物）、
-`openspec/changes/archive/` 下的 `.openspec.yaml`（冻结历史）、既有构建目录
-（`target`/`target-wasm`/`node_modules`/`.venv`/`dist`/`coverage`/`tmp` 等）、
-`openspec/config.yaml`（其路径引用是流程指令的功能语义，非开发过程泄漏）。
-历史靠 git log 追溯，不靠注释或配置注释。
-
-#### Scenario: 代码注释写开发文档指针即红
-
-- **WHEN** `.rs`/`.py`/`.ts`/`.yml`/`.yaml`/`.toml` 注释或 rustdoc/docstring/
-  JSDoc 出现 `spec: <capability>`、`LL-` 编号、铁律编号、`openspec/` 或
-  `Plan/` 指针
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: 注释写英文铁律编号即红
-
-- **WHEN** 被扫描文件的注释出现 `ironclad rule` 后接数字，或独立单词 `rule`
-  后接数字（如 `rule 2`、`rule-15`）
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: allowlist 说明文本写铁律编号即红
-
-- **WHEN** `scripts/*_allowlist.txt` 某行 `#` 之后的说明文本出现铁律编号
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: Python 行内注释写被禁标记即红
-
-- **WHEN** `.py` 某行代码后的行内 `#` 注释出现被禁固定形态标记
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: 字符串字面量内的井号不误报
-
-- **WHEN** `.py` 某行的 `#` 之前未转义单引号或双引号任一为奇数个（即 `#` 落在
-  字符串字面量内）
-- **THEN** 该行跳过不扫，`pnpm check:meta` 不因该 `#` 之后内容报错
-
-#### Scenario: 代码注释写改动名或阶段代号即红
-
-- **WHEN** 上述六类文件注释出现 `openspec/changes/` 下任一目录名、
-  中文「阶段」后接数字、或英文 `stage`/`phase` 后接数字
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: 配置注释写固定形态标记即红
-
-- **WHEN** `.yml`/`.yaml`/`.toml` 注释出现 `LL-` 编号、`CI run` 后接数字、
-  `Re-enabled`/`重新启用` 后接日期、`已标定`、`design decision` 后接数字、
-  `spec: <capability>`、铁律编号、`openspec/` 或 `Plan/` 指针
-- **THEN** `pnpm check:meta` 失败（`scripts/check_comments.py` 命中报告）
-
-#### Scenario: 配置文件豁免白名单不误报
-
-- **WHEN** `pnpm-lock.yaml`、`openspec/config.yaml`、archive 下 `.openspec.yaml`
-  或构建目录（含 `tmp`）内的配置文件含上述固定形态标记
-- **THEN** `pnpm check:meta` 通过——这些文件在文件级豁免白名单内
-
-#### Scenario: 裸日期不误伤夹具
-
-- **WHEN** 注释或测试夹具出现无动词前缀的裸日期（如版本串含
-  `2026-10-13`）
-- **THEN** `pnpm check:meta` 通过——日期归因只在动词（`Re-enabled`/`重新启用`）
-  后接日期时命中，裸日期不触发
+- **WHEN** 被扫描文件的注释出现 `check_comments.py` 标记集内任一固定形态标记
+- **THEN** `pnpm check:meta` 失败（命中报告；类别清单见
+  `scripts/tests/test_check_comments.py` 用例名）
 
 #### Scenario: 语义考古交 AI 审查不进门禁
 
-- **WHEN** 常驻文档或配置注释含需理解语义才能判定的历史归因（如中文"某口径
-  已废止"式叙述）
-- **THEN** `pnpm check:meta` 与 `pnpm check:md` 均不因该语义内容报错——
-  此类考古由 code-review 的 AI 审查承担，门禁词表不覆盖
+- **WHEN** 常驻文档或配置注释含需理解语义才能判定的历史归因
+- **THEN** 门禁不因该语义内容报错——此类考古由 code-review 的 AI 审查承担
 
 ### Requirement: 元规则 开发者文档引用自解释
 
@@ -682,47 +615,17 @@ MUST NOT 复制原文/图表进本仓文档，仅 MAY 引用思想与书目信�
 ### Requirement: 元规则 提案工件必带三节
 
 在途 change 的 `proposal.md` MUST 含 `## Non-goals`、`## Prior art`、
-`## 专家增补` 三节。前两节 MUST 有实质内容：Non-goals 至少一条非空条目；
-Prior art 至少一条非空条目且含 URL、仓库内文件路径或「无现成方案」声明
-之一（纯套话不算出处）。`## 专家增补` 存在性硬、内容可空：节缺失即红，
-节为空或仅写「无」合法（诚实无增补是合法出口）；非空时每条增补 MUST 含
-具体指涉——反引号标识符、仓库内文件路径或 URL 之一，泛谈无具体指涉视为
-注水即红。无在途 change 时视为通过。已归档 change
-（`openspec/changes/archive/`）不回溯校验——历史不改写。本规则 MUST 门禁化：
-`scripts/check_proposal.py`（命令 `pnpm check:meta`）扫描在途 proposal，
-缺节即红，零豁免；`openspec/config.yaml` 的 `rules.proposal` 与本脚本判定
-字面严格一致，软提示与硬闸门不脱节。增补的语义质量（是否真是专家级发现）
-归 review，不属门禁。
+`## 专家增补` 三节：前两节 MUST 有实质内容，`## 专家增补` 存在性硬、内容可空
+（诚实无增补是合法出口）。已归档 change 不回溯校验——历史不改写。本规则
+MUST 门禁化：`scripts/check_proposal.py`（命令 `pnpm check:meta`）零豁免强制；
+节判定、引用形态、注水判定与归档豁免的细节以该脚本实现为唯一真相源，本 spec
+不重述。增补的语义质量（是否真是专家级发现）归 review，不属门禁。
 
-#### Scenario: 缺节即红
+#### Scenario: 缺节或空节即红
 
-- **WHEN** 在途 `openspec/changes/<name>/proposal.md` 缺 `## Non-goals`、
-  `## Prior art` 或 `## 专家增补` 任一节，或前两节下无实质内容
-- **THEN** `pnpm check:meta` 失败（`scripts/check_proposal.py` 命中报告，
-  `::error::` 指明文件与缺失节名）
-
-#### Scenario: 无先例走合法出口
-
-- **WHEN** Prior art 节写明「无现成方案」及理由，不含 URL 或文件路径
-- **THEN** `pnpm check:meta` 通过——零豁免针对的是缺节与空节，不针对
-  诚实声明无先例
-
-#### Scenario: 专家增补空节合法
-
-- **WHEN** `## 专家增补` 节为空或仅写「无」
-- **THEN** `pnpm check:meta` 通过——闸门查存在性，不强制有内容
-
-#### Scenario: 专家增补注水即红
-
-- **WHEN** `## 专家增补` 节非空，且某条增补不含反引号标识符、仓库内
-  文件路径或 URL（泛谈无具体指涉）
-- **THEN** `pnpm check:meta` 失败——每条增补须指到本任务的具体文件 /
-  接口 / 测试名
-
-#### Scenario: 归档不回溯
-
-- **WHEN** change 归档进 `openspec/changes/archive/`
-- **THEN** 该 proposal 退出扫描范围，闸门不因旧文件缺新节而红
+- **WHEN** 在途 `openspec/changes/<name>/proposal.md` 缺三节任一节，或
+  Non-goals/Prior art 无实质内容
+- **THEN** `pnpm check:meta` 失败——判定口径见 `scripts/check_proposal.py`
 
 ### Requirement: 元规则 apply guidance 收尾覆盖门禁
 
@@ -757,9 +660,13 @@ Prior art 至少一条非空条目且含 URL、仓库内文件路径或「无现
 MUST 以"能完整表达预期行为的**最小信息集**"为编写目标，而非穷举规则清单；
 约束形态上**动作边界**（拦住不可逆后果的硬闸，如未点名禁止执行、不主动
 commit）优于**过程管束**（规定如何思考与问答的软约束），前者少而硬地保留，
-后者默认不写入常驻文档。细则见下方三个 Scenario；`AGENTS.md` 只留对应
-准则句与指向本 Requirement 的指针。本条外部依据的出处链接只存立案
-change 的 Prior art，不入宪法正文。
+后者默认不写入常驻文档。凡能被脚本、闸门、CI 步骤或工具参数强制的行为，
+MUST NOT 写成常驻文字；新增 Requirement 或账本条目 MUST 在 proposal.md 的
+`## 机器化判定` 段逐条给出载体命令，或写明 `不可机器化：<理由>`。治理文字
+只降不增：受管文件的行数与全仓注释比例超过其在 git 历史中的最小值即红，
+由 `scripts/check_doc_budget.py`（命令 `pnpm check:meta`）强制。细则见下方
+Scenario；`AGENTS.md` 只留对应准则句与指向本 Requirement 的指针。本条外部
+依据的出处链接只存立案 change 的 Prior art，不入宪法正文。
 
 #### Scenario: 已有门禁不再重述
 
@@ -777,6 +684,20 @@ change 的 Prior art，不入宪法正文。
 - **WHEN** 提议向常驻准则添加固定问答格式、档位表或打勾自检清单
 - **THEN** 默认拒绝；确有必要时须先门禁化（可机检），否则只允许进
   `Plan/` 临时文档
+
+#### Scenario: 能机器拦的禁写成文字
+
+- **WHEN** 在途 change 新增 Requirement 或账本条目，而 proposal.md 的
+  `## 机器化判定` 段缺对应条目行，或该行既无现存载体命令也无
+  `不可机器化：<非空理由>`
+- **THEN** `pnpm check:meta` 失败（`scripts/check_proposal.py`）——能门禁化的
+  行为以代码承载，不写散文
+
+#### Scenario: 治理文字只降不增
+
+- **WHEN** 受管治理文件的行数或全仓注释比例高于其在 git 历史中的最小值
+- **THEN** `pnpm check:meta` 失败（`scripts/check_doc_budget.py`）——治理文字
+  单调收缩，方向为归零
 
 ### Requirement: 元规则 文档引用有效性机器闸门
 
@@ -801,30 +722,15 @@ change 的 Prior art，不入宪法正文。
 治理脚本（`scripts/` 下被 `pnpm check:meta` 调用的闸门）的 100% 测试覆盖率 MUST
 由 `tmp_path` fixture 确定性达成——每一行可执行代码的存在性测试 MUST 在 `tmp_path`
 里自建所需输入（文件、目录、git 状态），MUST NOT 依赖仓库工作树里 gitignored 的
-构建产物或测试输出残留（如 `coverage/`、各包 `dist/`、`typescript/.vitest/`）来
-触发某行。本地绿而干净检出红即违规：覆盖率是 `pytest` 全量跑出来的，单脚本本地跑
-绿不能证明干净检出也绿。
-
-- 容差：纯语义约束，由 review Standards 轴人工核查（见「元规则 review 三轴」），
-  无机器阈值——"覆盖率是否依赖工作树残留"无法用固定词表判定，唯一可靠的机器检测
-  是干净克隆跑 `pnpm check`，本仓库以 CI（`actions/checkout` 全新检出）承担该检测。
-- 反例锚点：`scripts/check_dead_paths.py` 的 `if not path.is_file()` 兜底行若仅被
-  gitignored 的 vitest 残留目录（`typescript/.vitest/attachments/failure-screenshots/`
-  下名为 `*.test.ts` 的目录）触发，干净检出无此残留即致覆盖率掉到 99%——此类行
-  MUST 由 `tmp_path` fixture 触发。
-
-#### Scenario: 兜底行由 fixture 覆盖不靠残留
-
-- **WHEN** 治理脚本有一行只在"扫到名字像代码实为目录"等边缘输入下才执行
-- **THEN** 该行 MUST 由 `tmp_path` 里自建的目录/文件触发，MUST NOT 依赖工作树里
-  gitignored 残留——干净检出跑 `pnpm check` 覆盖率仍为 100%
+构建产物或测试输出残留来触发某行。本地绿而干净检出红即违规：覆盖率由 `pytest`
+全量跑出来，CI 全新检出承担该检测，`fail_under` 不足即红。本条为纯语义约束，
+由 review Standards 轴核查，无机器阈值。
 
 #### Scenario: 本地绿不等于干净检出绿
 
-- **WHEN** 某治理脚本改动后本地 `pnpm check` 全绿
-- **AND** 其覆盖率依赖了仅本地存在的 gitignored 产物
-- **THEN** 该改动视为未完成——CI 全新检出会因覆盖率不足 `fail_under` 而红，
-  Standards 轴 MUST 打回并要求把触发条件移入 `tmp_path` fixture
+- **WHEN** 某治理脚本改动后本地全绿，但其覆盖率依赖了仅本地存在的 gitignored 产物
+- **THEN** 该改动视为未完成——Standards 轴打回，要求把触发条件移入 `tmp_path`
+  fixture
 
 ### Requirement: 元规则 review 三轴
 

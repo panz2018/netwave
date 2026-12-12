@@ -20,6 +20,7 @@
   import 名；`crate-type = ["cdylib"]` 避 E0464 rlib 同名冲突
 - 复发检测：`test_from_data_s_view_is_zero_copy` 断言 `owndata is False`；
   `pnpm test:cross`
+- 保留判定：零拷贝测试只断言 borrow，maturin 打包 `.pyi` 与 pyo3↔numpy 同 major 配对仍靠 review
 
 ### LL-023 改 core 后先 maturin develop
 
