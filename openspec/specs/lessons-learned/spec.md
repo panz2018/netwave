@@ -3,7 +3,7 @@
 ## Purpose
 
 定义 netwave 的纠错账本机制：人工纠正即时登记为 LL-NNN 条目、动手前强制扫描、
-review 第三轴复发检测、可门禁化条目转 check 脚本——使同一错误跨会话永不再犯。
+review 第三轴复发检测、可门禁化条目转 check 脚本——同一错误跨会话永不再犯。
 
 ## Requirements
 
@@ -18,21 +18,10 @@ AI 检索 MUST 先扫 INDEX 再按需打开对应 scope 文件。每条条目 MU
 编号 `LL-NNN`、scope 标签、犯过证据（commit/session 可追溯）、规则与复发
 检测方式。
 
-#### Scenario: 子 README 无坑节
-
-- **WHEN** `pnpm check:md` 的链接/结构校验或人工 review 检查四个子 README
-- **THEN** 无 Implementation notes / Gotchas 标题；对应内容在账本中可按
-  scope 检索到
-
 #### Scenario: 条目格式完整
 
 - **WHEN** 新增任一 LL 条目
 - **THEN** 四要素齐备且 INDEX.md 同步增一行，缺任一项 review 判不完成
-
-#### Scenario: 检索先索引后分片
-
-- **WHEN** agent 或人需要查坑
-- **THEN** 读 INDEX.md 定位 scope，再打开对应小文件，无需读全量条目
 
 ### Requirement: 被纠正即登记
 
@@ -40,9 +29,7 @@ AI 被人工纠正的当轮 MUST 登记：先在账本（扫 INDEX.md 后开对�
 检索同类条目——已有则该轮回复 MUST 引用编号并说明未遵守的原因；没有则 MUST
 NOT 直接新增文字：先判该问题能否用脚本、闸门、CI 步骤或工具参数使其不可能
 再发生——能则落门禁，代码即登记；落不了闸门才向人请示，请示时 MUST 按
-[「元规则 规则生命周期」](../project-governance/spec.md#requirement-元规则-规则生命周期)
-的净增预算同时给出本次可退役的既有条目。登记 MUST
-NOT 推迟到归档 retro。
+[「元规则 规则生命周期」](../project-governance/spec.md#requirement-元规则-规则生命周期)的净增预算同时给出本次可退役的既有条目。登记 MUST NOT 推迟到归档 retro。
 
 #### Scenario: 同类纠正命中旧条目
 
@@ -60,7 +47,8 @@ NOT 推迟到归档 retro。
 
 code-review MUST 由两轴扩为三轴：Standards × Spec × Lessons。Lessons 轴
 MUST 逐条对照账本（INDEX + 相关 scope 分片）检查本次改动是否命中既有条目；
-命中即打回，并按"复发检测方式"验证修复。
+命中即打回，并按"复发检测方式"验证修复。三轴并行与结论证据要求见
+[「元规则 review 三轴」](../project-governance/spec.md#requirement-元规则-review-三轴)。
 
 #### Scenario: 命中旧错即打回
 
@@ -75,6 +63,16 @@ MUST 逐条对照账本（INDEX + 相关 scope 分片）检查本次改动是否
 （命令 `pnpm check:meta`）机器强制：复发检测引用现存执法者而无
 `保留判定：<理由>` 行即红；判定细节以该脚本实现为唯一真相源，本 spec 不重述。
 文字规则数量 SHOULD 随时间递减。
+
+#### Scenario: 门禁化后引用命令
+
+- **WHEN** LL 条目完成门禁化（如 utf-8 读取、断链校验）
+- **THEN** 条目"复发检测方式"写明具体 check 命令，CI 红即视为复发拦截
+
+#### Scenario: 不可门禁化留痕
+
+- **WHEN** 条目判定无法门禁化（如命名审美、契约理解类）
+- **THEN** 条目写明原因，保留文字规则供 review 第三轴比对
 
 ### Requirement: 账本条目退役
 
