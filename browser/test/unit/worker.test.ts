@@ -26,7 +26,9 @@ const shell = () => import("../../src/index.browser.ts");
 const makeTs = async () => {
   const m = await shell();
   const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);
-  return m.Touchstone.fromData(f, new Float64Array([0.5, 0.25]), [50.0], "S");
+  const ts = await m.Touchstone.fromData(f, new Float64Array([0.5, 0.25]), [50.0], "S");
+  await f.drop();
+  return ts;
 };
 
 describe("resident worker contract", () => {
@@ -45,6 +47,7 @@ describe("resident worker contract", () => {
     expect(z[0]).toBeCloseTo(110.0, 6);
     expect(z[1]).toBeCloseTo(80.0, 6);
     await ts.drop();
+    await f.drop();
     void m;
   });
 
@@ -61,6 +64,7 @@ describe("resident worker contract", () => {
     const s2 = await ts.s;
     expect(s2[3]).toBe(-2.5);
     await ts.drop();
+    await f.drop();
   });
 
   it("drop: handle invalidated, later reads reject naming the handle", async () => {
@@ -84,11 +88,15 @@ describe("resident worker contract", () => {
     // Handles address independently in the single core table.
     expect((await t1.s)[0]).toBeCloseTo(0.1, 12);
     expect((await t2.s)[1]).toBeCloseTo(0.2, 12);
+    await t1.drop();
+    await t2.drop();
+    await f1.drop();
+    await f2.drop();
   });
 
   it("unknown method / namespace replies with error", async () => {
     await shell();
-    await makeTs(); // ensure the worker is up
+    const live = await makeTs();
     const w = h.singleton();
     if (!w) throw new Error("shell did not register the singleton worker");
     const ask = (id: number, handle: number | string, method: string) =>
@@ -102,13 +110,14 @@ describe("resident worker contract", () => {
         w.postMessage({ id, handle, method, args: [] });
       });
     // Unknown method on a live instance handle (numeric half).
-    expect(await ask(999_998, 1, "nope")).toContain("unknown method");
+    expect(await ask(999_998, live.handle, "nope")).toContain("unknown method");
     // Unknown namespace (string half).
     expect(await ask(999_999, "circuit", "fromData")).toContain("unknown namespace");
+    await live.drop();
   });
   it("coverage control message: production instance replies null (no dump exports)", async () => {
     await shell();
-    await makeTs(); // ensure the worker is up
+    const warm = await makeTs(); // ensure the worker is up
     const w = h.singleton();
     if (!w) throw new Error("shell did not register the singleton worker");
     const coverage = await new Promise<unknown>((resolve) => {
@@ -128,10 +137,11 @@ describe("resident worker contract", () => {
       expect(coverage).toMatchObject({ signature: expect.any(String) });
       expect((coverage as { profraw: Uint8Array }).profraw).toBeInstanceOf(Uint8Array);
     }
+    await warm.drop();
   });
   it("stubFetch control message: worker installs the stub and acks", async () => {
     await shell();
-    await makeTs(); // ensure the worker is up
+    const warm = await makeTs(); // ensure the worker is up
     const w = h.singleton();
     if (!w) throw new Error("shell did not register the singleton worker");
     // The stub replaces the realm's global fetch; restore it so sibling tests
@@ -152,10 +162,11 @@ describe("resident worker contract", () => {
     } finally {
       scope.fetch = origFetch;
     }
+    await warm.drop();
   });
   it("driveCoverage control message: production instance acks (no __cov_drive)", async () => {
     await shell();
-    await makeTs(); // ensure the worker is up
+    const warm = await makeTs(); // ensure the worker is up
     const w = h.singleton();
     if (!w) throw new Error("shell did not register the singleton worker");
     // The driver is a no-op on the production instance (no __cov_drive export);
@@ -170,6 +181,7 @@ describe("resident worker contract", () => {
       w.postMessage({ control: "driveCoverage" } as never);
     });
     expect(ack).toBe(true);
+    await warm.drop();
   });
   it("adding a verb needs zero changes: the worker source names no verb (fixed template)", () => {
     // Generic dispatch invariant: the worker is ONE forwarding template;
