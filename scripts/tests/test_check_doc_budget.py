@@ -134,6 +134,18 @@ def test_comment_ratio_skips_exempt_dirs(tmp_path: Path) -> None:
     assert g.check(root) == []
 
 
+def test_comment_ratio_skips_change_artifacts(tmp_path: Path) -> None:
+    """openspec/changes/** are development-process documents: archiving moves
+    them and must not trip the product-code comment ratio."""
+    root = _repo(tmp_path)
+    _src(root, "pkg/a.py", 1, 9)
+    _git(root, "add", "-A")
+    _git(root, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "src")
+    # A change artifact with many comment lines must not move the ratio.
+    _src(root, "openspec/changes/some-change/design.md", 50, 1)
+    assert g.check(root) == []
+
+
 def test_comment_ratio_no_commit_is_red(tmp_path: Path) -> None:
     """No commit yet: HEAD baseline is 0, so any scanned comment is red."""
     _git(tmp_path, "init", "-q")

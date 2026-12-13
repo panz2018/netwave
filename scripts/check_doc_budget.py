@@ -109,7 +109,11 @@ def _head_ledger_lines(root: Path) -> int:
 def _is_scanned(rel: str) -> bool:
     """Whether a repo-relative path belongs to the comment-ratio scan domain:
     the exact file-selection rule of check_comments.iter_scanned_files,
-    expressed on names so it also applies to HEAD-side paths."""
+    expressed on names so it also applies to HEAD-side paths. Change artifacts
+    (openspec/changes/**) are development-process documents, not product code:
+    archiving moves them and must not trip the product-code comment ratio."""
+    if rel.startswith("openspec/changes/"):
+        return False
     name = rel.rsplit("/", 1)[-1]
     is_allowlist = rel.startswith("scripts/") and name.endswith("_allowlist.txt")
     if not is_allowlist and not name.endswith(tuple("." + s for s in check_comments.SCAN_SUFFIXES)):

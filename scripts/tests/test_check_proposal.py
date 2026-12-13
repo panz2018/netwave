@@ -902,6 +902,31 @@ def _mj_env(tmp_path: Path, monkeypatch, ledger_added: list[str]) -> None:
     monkeypatch.setattr(check_proposal, "_ledger_added_entries", lambda: set(ledger_added))
 
 
+def test_ledger_added_entries_git_failure_returns_empty(tmp_path, monkeypatch) -> None:
+    """A failing `git diff` degrades to no additions, never raises. ROOT points
+    at a non-git directory so the real `git diff` exits non-zero."""
+    monkeypatch.setattr(check_proposal, "ROOT", tmp_path)
+    assert check_proposal._ledger_added_entries() == set()
+
+
+def test_ledger_added_entries_parses_added_ll_numbers(monkeypatch) -> None:
+    """The success path collects `### LL-` numbers from the working diff."""
+    import subprocess as sp
+
+    class FakeResult:
+        stdout = "+### LL-201 new\n context line\n+### LL-202 another\n"
+
+    class FakeSubprocess:
+        CalledProcessError = sp.CalledProcessError
+
+        @staticmethod
+        def run(*args, **kwargs):
+            return FakeResult()
+
+    monkeypatch.setattr(check_proposal, "subprocess", FakeSubprocess)
+    assert check_proposal._ledger_added_entries() == {"LL-201", "LL-202"}
+
+
 def test_machine_judgment_missing_section_when_additions(tmp_path, monkeypatch) -> None:
     _mj_env(tmp_path, monkeypatch, [])
     change = _mj_change(tmp_path, "", ["新规矩"])
