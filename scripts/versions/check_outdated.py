@@ -67,7 +67,6 @@ def section(title: str) -> None:
     print(f"\n=== {title} ===")
 
 
-# probe set as program constants (add a probe = edit here)
 PROBES = [
     ("node", "node --version", ("endoflife", "nodejs", "lts")),
     ("npm", "npm --version", ("npm", "npm")),
@@ -77,13 +76,6 @@ PROBES = [
     ("rustc", "rustc --version", ("endoflife", "rust", "stable")),
     ("openspec", "openspec --version", ("npm", "@fission-ai/openspec")),
     ("markdownlint-cli2", "markdownlint-cli2 --version", ("npm", "markdownlint-cli2")),
-    # superpowers: a skills repo tracked by local clone, not a registry package.
-    # Installed = the newest tag at the local clone; latest = remote tags via git.
-    (
-        "superpowers",
-        "git -C ~/.claude/superpowers describe --tags --abbrev=0 2>/dev/null",
-        ("git-clone", "https://github.com/obra/superpowers"),
-    ),
 ]
 
 # probes whose current/target versions are judgeable against repo pins and
@@ -212,8 +204,6 @@ def main() -> int:
 
     # 1. project dependencies
     section("1. project dependencies")
-    # every uv project in the repo (python/, oracle/golden/, ...) — discovery
-    # by uv.lock, no hardcoded list, so new environments are covered automatically
     for proj in find_uv_projects():
         rc, out = run_cmd(f"uv lock --upgrade --dry-run --project {proj}")
         print(f"$ uv lock --upgrade --dry-run --project {proj}  (rc={rc})")
@@ -231,9 +221,6 @@ def main() -> int:
         else:
             lags["cargo"] += count_cargo_updates(out)
 
-    # every runtime pin in the repo (.python-version): single-line runtime ->
-    # latest stable minor, filtered through recorded combos like any other
-    # segment (endoflife cycles are the candidate list)
     try:
         py_data = _retry(lambda: fetch_json("https://endoflife.date/api/python.json"))
         latest_py = str(py_data[0]["cycle"])
