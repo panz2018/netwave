@@ -193,7 +193,7 @@ where
 /// napi binding for the core `Touchstone`: construction IS parsing; the
 /// factories `fromText`/`fromFile`/`fromUrl` and the pure-data constructor
 /// return a validated object or throw quoting the offending input. I/O
-/// verbs (`fromFile`/`writeFile`/`fromUrl`) are async (napi AsyncTask).
+/// verbs (`fromFile`/`toFile`/`fromUrl`) are async (napi AsyncTask).
 #[napi(js_name = "Touchstone")]
 pub struct Touchstone(CoreTouchstone, bool);
 
@@ -271,12 +271,10 @@ impl Touchstone {
     }
 
     /// Read and parse a file (async AsyncTask; std::fs off the main thread).
+    /// Decoding follows the core `from_bytes` guess chain (UTF-8 → latin-1).
     #[napi(factory)]
     pub async fn from_file(path: String) -> Result<Self> {
-        let text = std::fs::read_to_string(&path)
-            .map_err(|e| Error::from_reason(format!("{path}: {e}")))?;
-        let filename = CoreTouchstone::filename_from_path(&path);
-        CoreTouchstone::from_text(&text, None, Some(&filename))
+        CoreTouchstone::from_file(&path)
             .map(|t| Touchstone(t, false))
             .map_err(|e| Error::from_reason(e.to_string()))
     }
@@ -445,13 +443,23 @@ impl Touchstone {
 
     /// Write to disk (async AsyncTask; the filename is corrected by core
     /// `write_path`, extension always `.{P}Np`). `parameter` and `format`
-    /// are mandatory (no silent defaults).
-    #[napi]
-    pub async fn write_file(&self, path: String, parameter: String, format: String) -> Result<()> {
+    /// are mandatory; `encoding` matches `toBytes` (default UTF-8).
+    #[napi(js_name = "toFile")]
+    pub async fn to_file(
+        &self,
+        path: String,
+        parameter: String,
+        format: String,
+        encoding: Option<String>,
+    ) -> Result<()> {
         let p = resolve_ts_kw(&parameter)?;
         let f = resolve_ts_kw(&format)?;
+        let enc = match encoding.as_deref() {
+            Some(s) => Some(resolve_ts_kw::<netwave::touchstone::TouchstoneEncoding>(s)?),
+            None => None,
+        };
         self.core()?
-            .write_file(&path, p, f)
+            .to_file(&path, p, f, enc)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 

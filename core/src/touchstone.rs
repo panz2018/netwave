@@ -1221,8 +1221,8 @@ impl Touchstone {
     ///
     /// Pure string logic with one optional native `is_dir()` probe (harmless on
     /// wasm, where a trailing slash is the directory signal), so it is public
-    /// and unconditional: both core's native `write_file` and the browser
-    /// `writeFile` glue reuse it.
+    /// and unconditional: both core's native `to_file` and the browser
+    /// `toFile` glue reuse it.
     pub fn write_path(&self, path: Option<&str>, parameter: TouchstoneParameter) -> String {
         // Lowercase extension (`.z2p`): the closed grammar `\.[ghsyz]\d+p`
         // in its canonical written form, matching the spec scenarios.
@@ -1334,21 +1334,32 @@ impl Touchstone {
         }
     }
 
-    /// Native file write: `write_path` + `std::fs::write`. Native-only — the
-    /// browser writes through a DOM blob download, never `std::fs`, so this is
-    /// excluded from the wasm artifact (and its coverage denominator).
+    /// Native file write: `write_path` + `to_bytes` + `std::fs::write`.
+    /// Native-only (the browser writes through a DOM blob download).
+    /// `encoding` matches [`Touchstone::to_bytes`] (default UTF-8).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn write_file(
+    pub fn to_file(
         &self,
         path: &str,
         parameter: TouchstoneParameter,
         format: TouchstoneFormat,
+        encoding: Option<TouchstoneEncoding>,
     ) -> Result<(), TouchstoneError> {
         let full = self.write_path(Some(path), parameter);
-        let text = self.to_text(parameter, format)?;
-        std::fs::write(&full, text).map_err(|e| TouchstoneError::Syntax {
+        let bytes = self.to_bytes(parameter, format, encoding)?;
+        std::fs::write(&full, bytes).map_err(|e| TouchstoneError::Syntax {
             token: format!("{full}: {e}"),
         })
+    }
+
+    /// Native file read: `std::fs::read` (bytes) → [`Touchstone::from_bytes`]
+    /// guess chain. Native-only; the filename feeds the name pipeline.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn from_file(path: &str) -> Result<Self, TouchstoneError> {
+        let bytes = std::fs::read(path).map_err(|e| TouchstoneError::Syntax {
+            token: format!("{path}: {e}"),
+        })?;
+        Self::from_bytes(&bytes, None, Some(path), None)
     }
 
     pub fn nports(&self) -> u32 {

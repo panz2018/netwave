@@ -48,6 +48,14 @@ for (const c of ["s1p", "s2p", "s4p"]) {
   const zv = new Float64Array(ts.z0);
   writeFileSync(join(sampleDir, "z0.bin"), Buffer.from(zv.buffer, 0, zv.byteLength));
   writeFileSync(join(sampleDir, "version.txt"), ts.version);
+  // to_file: land the rendered bytes, re-read by the corrected name.
+  const written = join(sampleDir, "roundtrip.s2p");
+  await ts.toFile(written, "S", "RI");
+  const { readFileSync } = await import("node:fs");
+  writeFileSync(
+    join(sampleDir, "to_file.bin"),
+    readFileSync(join(sampleDir, `roundtrip.s${ts.nports}p`)),
+  );
 }
 
 console.log(`dumped ${resolve(join(out, "node", "dut.s2p", "s.bin"))}`);

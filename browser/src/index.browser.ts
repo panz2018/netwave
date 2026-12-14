@@ -216,9 +216,9 @@ export interface TouchstoneData {
  * object in the worker's core table and return a shell over its numeric
  * handle. Data
  * lives in the worker; the shell holds only the handle.
- * `writeFile`/`fromFile` are shell-only async platform glue (the browser
- * has no filesystem): `fromFile` transfers the bytes in, `writeFile`
- * receives `{text, filename}` back and triggers a download.
+ * `toFile`/`fromFile` are shell-only async platform glue (the browser
+ * has no filesystem): `fromFile` transfers the bytes in, `toFile`
+ * receives `{filename, bytes}` back and wraps them into a `File`.
  */
 export class Touchstone {
   /** @internal Protocol detail — not public API. */
@@ -384,22 +384,23 @@ export class Touchstone {
     return call<Uint8Array>(this.handle, "toBytes", [parameter, format, encoding ?? null]);
   }
 
-  /** Download the rendered text (shell-only platform glue). Core renders
-   * the text and corrects the filename (`write_path`, extension always
-   * `.{P}Np`); the shell only does Blob + `<a download>`. `path` is
-   * optional here (the browser has no directories). */
-  async writeFile(path: string | undefined, parameter: string, format: string): Promise<void> {
-    const { text, filename } = await call<{ text: string; filename: string }>(
+  /** Render and encode in core, hand back a `File` (shell-only platform
+   * glue). Core encodes the bytes (`to_bytes`, default UTF-8) and corrects
+   * the filename (`write_path`); the shell wraps them into a `File` — download
+   * / clipboard / save-as are the caller's decision. */
+  async toFile(
+    path: string | undefined,
+    parameter: string,
+    format: string,
+    encoding?: string,
+  ): Promise<File> {
+    const { filename, bytes } = await call<{ filename: string; bytes: Uint8Array }>(
       this.handle,
-      "writeFile",
-      [parameter, format, path ?? null],
+      "toFile",
+      [parameter, format, path ?? null, encoding ?? null],
     );
-    const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    a.click();
-    URL.revokeObjectURL(url);
+    const copy = bytes.slice();
+    return new File([copy.buffer as ArrayBuffer], filename);
   }
 
   /** Path/URL → filename with extension (worker `"touchstone"` namespace). */

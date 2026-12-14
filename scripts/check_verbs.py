@@ -72,7 +72,7 @@ TOUCHSTONE_VERBS = {
     "data",
     "toText",
     "toBytes",
-    "writeFile",
+    "toFile",
     "filenameFromPath",
     "nameFromFilename",
     "nportsFromFilename",
@@ -85,6 +85,10 @@ TOUCHSTONE_VERBS = {
 PROTOCOL_HOOKS = {"toString", "str", "repr", "len"}
 # Retired verbs: must never appear as a name on any user-visible surface.
 FORBIDDEN = {"free", "release", "writeTouchstone"}
+# Output verbs take the `to*` prefix (paired with the read side's `from*`);
+# a `write*` verb on any user-visible surface is red. Graded on the extracted
+# verb sets (instance + static).
+FORBIDDEN_OUTPUT_PREFIX = "write"
 
 PYI = ROOT / "python" / "netwave" / "_netwave.pyi"
 NODE_DTS = ROOT / "node" / "dist" / "index.node.generated.d.mts"
@@ -264,13 +268,21 @@ def main() -> int:
             bad += 1
 
     # Touchstone verbs equal on all three ends (no browser-only carve-out:
-    # writeFile exists on every end, the platform glue differs but the verb
+    # toFile exists on every end, the platform glue differs but the verb
     # name is shared).
     for end, verbs in ends.items():
         if verbs["Touchstone"] != TOUCHSTONE_VERBS:
             got = sorted(verbs["Touchstone"])
             print(f"VERBS: {end}.Touchstone {got} != {sorted(TOUCHSTONE_VERBS)}")
             bad += 1
+
+    # Output-verb family: no `write*` verb on any user-visible surface.
+    for end, groups in ends.items():
+        for cls, verbs in groups.items():
+            for verb in sorted(verbs):
+                if verb.startswith(FORBIDDEN_OUTPUT_PREFIX):
+                    print(f"VERBS: {end}.{cls} output verb {verb!r} uses the retired write* family")
+                    bad += 1
 
     # The two stateless free verbs are on all three ends.
     for end, verbs in ends.items():

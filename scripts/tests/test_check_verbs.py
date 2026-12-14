@@ -53,3 +53,24 @@ def test_missing_node_src_is_not_error(tmp_path: Path) -> None:
 
 def test_real_repo_is_clean() -> None:
     assert check_verbs.check_napi_int_types(check_verbs.ROOT) == []
+
+
+def test_write_verb_is_flagged() -> None:
+    # The output-verb family rule: a `write*` verb on any user-visible surface
+    # is red (the family is unified on `to_*`).
+    verbs = {"writeFile", "toText"}
+    hits = [v for v in verbs if v.startswith(check_verbs.FORBIDDEN_OUTPUT_PREFIX)]
+    assert hits == ["writeFile"]
+
+
+def test_to_verb_passes() -> None:
+    verbs = {"toText", "toBytes", "toFile"}
+    hits = [v for v in verbs if v.startswith(check_verbs.FORBIDDEN_OUTPUT_PREFIX)]
+    assert hits == []
+
+
+def test_canonical_list_has_no_write_verb() -> None:
+    # The canonical Touchstone verb list itself must carry no `write*` name.
+    prefix = check_verbs.FORBIDDEN_OUTPUT_PREFIX
+    assert not any(v.startswith(prefix) for v in check_verbs.TOUCHSTONE_VERBS)
+    assert not any(v.startswith(prefix) for v in check_verbs.FREQUENCY_VERBS)

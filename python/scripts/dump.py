@@ -38,6 +38,12 @@ def main() -> int:
         (sample_dir / "s.bin").write_bytes(ts.s.tobytes())
         (sample_dir / "z0.bin").write_bytes(ts.z0.tobytes())
         (sample_dir / "version.txt").write_text(ts.version)
+        # to_file: land the rendered bytes inside sample_dir, re-read by the
+        # corrected name (write_path rebuilds the extension from domain+nports).
+        written = sample_dir / "roundtrip.s2p"
+        ts.to_file(str(written), "S", "RI")
+        landed = sample_dir / f"roundtrip.s{ts.nports}p"
+        (sample_dir / "to_file.bin").write_bytes(landed.read_bytes())
     print(f"dumped {fpath.resolve()} {(py_dir / 'dut.s2p' / 's.bin').resolve()}")
     return 0
 

@@ -86,6 +86,19 @@ def test_from_file(tmp_path) -> None:
     assert ts.z0.tolist() == [50.0, 45.0]
 
 
+def test_from_file_guesses_latin1(tmp_path) -> None:
+    p = tmp_path / "dut.s1p"
+    p.write_bytes(_LATIN1)
+    ts = netwave.Touchstone.from_file(str(p))
+    assert ts.comments == "\u00b5"
+    assert ts.s.tolist() == [[[1.0 + 0.1j]], [[0.9 - 0.2j]]]
+
+
+def test_from_file_missing_path_raises() -> None:
+    with pytest.raises(ValueError, match="absent"):
+        netwave.Touchstone.from_file("/nonexistent-netwave-dir-xyz/absent.s1p")
+
+
 def test_data_srI_is_zero_copy_complex() -> None:
     ts = netwave.Touchstone.from_text(S1P, 1)
     d = ts.data("S", "RI")
@@ -232,11 +245,31 @@ def test_to_text_ri_roundtrip_bit_exact() -> None:
     assert back.version == ts.version
 
 
-def test_write_file_corrects_extension(tmp_path) -> None:
+def test_to_file_corrects_extension(tmp_path) -> None:
     ts = netwave.Touchstone.from_text(S1P, 1, "/tmp/dir/filter.s1p")
-    ts.write_file(str(tmp_path / "filter.s9p"), "S", "RI")
+    ts.to_file(str(tmp_path / "filter.s9p"), "S", "RI")
     assert (tmp_path / "filter.s1p").exists()
     assert not (tmp_path / "filter.s9p").exists()
+
+
+def test_to_file_bytes_match_to_bytes(tmp_path) -> None:
+    ts = netwave.Touchstone.from_text(S1P, 1)
+    out = tmp_path / "out.s1p"
+    ts.to_file(str(out), "S", "RI")
+    assert out.read_bytes() == ts.to_bytes("S", "RI")
+
+
+def test_to_file_latin1_encoding_alias(tmp_path) -> None:
+    ts = netwave.Touchstone.from_bytes(_LATIN1, 1)
+    out = tmp_path / "out.s1p"
+    ts.to_file(str(out), "S", "RI", "ISO-8859-1")
+    assert out.read_bytes().startswith(b"! \xb5\n")
+
+
+def test_to_file_rejects_char_beyond_latin1(tmp_path) -> None:
+    ts = netwave.Touchstone.from_text("! \u4e2d\n" + S1P, 1)
+    with pytest.raises(ValueError):
+        ts.to_file(str(tmp_path / "out.s1p"), "S", "RI", "ISO-8859-1")
 
 
 # --- byte boundary (from_bytes / to_bytes) -------------------------------------
@@ -356,7 +389,5 @@ def test_drop_is_idempotent_and_post_drop_raises() -> None:
 
 
 def test_from_file_rejects_missing_path() -> None:
-    # read_to_string fails on a nonexistent path; the map_err arm quotes the
-    # path and the OS error rather than panicking.
     with pytest.raises(ValueError, match="absent.s1p"):
         netwave.Touchstone.from_file("/nonexistent/dir/absent.s1p")

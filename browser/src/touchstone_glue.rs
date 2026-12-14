@@ -184,18 +184,18 @@ impl resources::Resource for Touchstone {
                 let bytes = self.to_bytes(p, f, enc).map_err(|e| js(e.to_string()))?;
                 Ok(js_sys::Uint8Array::from(bytes.as_slice()).into())
             }
-            // The browser has no filesystem: render in core and hand
-            // `{text, filename}` back (structured clone); the shell's Blob +
-            // `<a download>` is the platform glue.
-            "writeFile" => {
+            // The browser has no filesystem: encode in core and hand
+            // `{filename, bytes}` back; the shell wraps them into a `File`.
+            "toFile" => {
                 let p = js_ts_kw(args.first().ok_or_else(|| js("parameter required"))?)?;
                 let f = js_ts_kw(args.get(1).ok_or_else(|| js("format required"))?)?;
                 let path = resources::arg_opt_str(args, 2);
-                let text = self.to_text(p, f).map_err(|e| js(e.to_string()))?;
+                let enc = js_ts_kw_opt::<TouchstoneEncoding>(args.get(3))?;
+                let bytes = self.to_bytes(p, f, enc).map_err(|e| js(e.to_string()))?;
                 let filename = self.write_path(path.as_deref(), p);
                 Ok(js_object(&[
-                    ("text", JsValue::from_str(&text)),
                     ("filename", JsValue::from_str(&filename)),
+                    ("bytes", js_sys::Uint8Array::from(bytes.as_slice()).into()),
                 ]))
             }
             _ => Err(unknown_method("touchstone", method)),

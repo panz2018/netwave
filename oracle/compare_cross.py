@@ -112,6 +112,11 @@ def main() -> int:
         if len(set(vers.values())) != 1:
             print(f"FAIL ts {sample} version: {vers}")
             return 1
+        # to_file: the rendered bytes every end lands must be identical.
+        to_file = {end: (root / end / name / "to_file.bin").read_bytes() for end in ENDS}
+        if len(set(to_file.values())) != 1:
+            print(f"FAIL ts {sample} to_file bytes differ across ends")
+            return 1
         ts_s[sample] = s
     print("TOUCHSTONE PASS: core==python==node bit-exact, browser within tol")
 

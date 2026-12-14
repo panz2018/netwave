@@ -352,15 +352,13 @@ impl Touchstone {
         })
     }
 
-    /// Read and parse a file (sync; the GIL is released during I/O).
+    /// Read and parse a file (sync; the GIL is released during I/O). Decoding
+    /// follows the core `from_bytes` guess chain (UTF-8 → latin-1).
     #[staticmethod]
     fn from_file(py: Python<'_>, path: &str) -> PyResult<Self> {
         let owned = path.to_owned();
-        py.detach(|| {
-            let text = std::fs::read_to_string(&owned)
-                .map_err(|e| PyValueError::new_err(format!("{owned}: {e}")))?;
-            let filename = CoreTouchstone::filename_from_path(&owned);
-            CoreTouchstone::from_text(&text, None, Some(&filename))
+        py.detach(move || {
+            CoreTouchstone::from_file(&owned)
                 .map(|t| Touchstone(t, false))
                 .map_err(ts_err)
         })
@@ -544,19 +542,22 @@ impl Touchstone {
 
     /// Write to disk (native; GIL released). The filename is corrected by
     /// core `write_path` (extension always `.{P}Np`). `parameter` and
-    /// `format` are mandatory (no silent defaults).
-    fn write_file(
+    /// `format` are mandatory; `encoding` matches `to_bytes` (default UTF-8).
+    #[pyo3(signature = (path, parameter, format, encoding = None))]
+    fn to_file(
         &self,
         py: Python<'_>,
         path: &str,
         parameter: &str,
         format: &str,
+        encoding: Option<&str>,
     ) -> PyResult<()> {
         let p = arg_ts_str::<TouchstoneParameter>(parameter)?;
         let f = arg_ts_str::<TouchstoneFormat>(format)?;
+        let enc = arg_opt_encoding(encoding)?;
         let owned = path.to_owned();
         let inner = self.core()?;
-        py.detach(move || inner.write_file(&owned, p, f).map_err(ts_err))
+        py.detach(move || inner.to_file(&owned, p, f, enc).map_err(ts_err))
     }
 
     /// Path/URL → filename with extension.

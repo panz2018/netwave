@@ -198,80 +198,20 @@ describe("fromData validation branches", () => {
 
 describe("write_path shapes", () => {
   const S1P = `# GHZ S RI R 50\n1.0 1.0 0.1\n`;
-  // writeFile's shell glue touches the DOM (Blob + <a download>); stub the
-  // minimal scope so the same test runs under Node and a real browser. The
-  // filename decision itself is core's (write_path), which is what we assert.
-  function stubDom(): { clicks: string[]; restore: () => void } {
-    const g = globalThis as unknown as Record<string, unknown>;
-    const clicks: string[] = [];
-    const fakeAnchor = () => ({
-      set href(_v: string) {},
-      set download(v: string) {
-        clicks.push(String(v));
-      },
-      click() {},
-    });
-    // Patch the individual members writeFile touches, never the `document` /
-    // `URL` globals themselves: under a real browser those are non-configurable,
-    // so redefining them throws. `document.createElement` and the two URL
-    // methods are writable in both realms; under Node `document` is absent, so
-    // install a minimal one there.
-    const doc = g.document as { createElement: typeof document.createElement } | undefined;
-    let restoreDoc: () => void = () => {};
-    if (doc) {
-      const origCreateElement = doc.createElement;
-      doc.createElement = (() => fakeAnchor()) as unknown as typeof document.createElement;
-      restoreDoc = () => {
-        doc.createElement = origCreateElement;
-      };
-    } else {
-      Object.defineProperty(g, "document", {
-        value: { createElement: () => fakeAnchor() },
-        configurable: true,
-      });
-      restoreDoc = () => {
-        delete g.document;
-      };
-    }
-    if (!g.URL) Object.defineProperty(g, "URL", { value: {}, configurable: true });
-    const origCreate = URL.createObjectURL as unknown;
-    const origRevoke = URL.revokeObjectURL as unknown;
-    URL.createObjectURL = (() => "blob:stub") as unknown as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as unknown as typeof URL.revokeObjectURL;
-    return {
-      clicks,
-      restore: () => {
-        restoreDoc();
-        URL.createObjectURL = origCreate as typeof URL.createObjectURL;
-        URL.revokeObjectURL = origRevoke as typeof URL.revokeObjectURL;
-      },
-    };
-  }
-
   it("a trailing-slash path is treated as a directory", async () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
-    const dom = stubDom();
-    try {
-      await ts.writeFile("/some/dir/", "S", "RI");
-    } finally {
-      dom.restore();
-    }
-    expect(dom.clicks).toEqual(["/some/dir/filter.s1p"]);
+    const file = await ts.toFile("/some/dir/", "S", "RI");
+    expect(file.name).toBe("/some/dir/filter.s1p");
     await ts.drop();
   });
 
   it("a path with a wrong extension is rebuilt from the written domain", async () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
-    const dom = stubDom();
-    try {
-      // Writing Z on a 1-port: extension must become .z1p regardless of input.
-      await ts.writeFile("/tmp/dir/filter.s9p", "Z", "RI");
-    } finally {
-      dom.restore();
-    }
-    expect(dom.clicks).toEqual(["/tmp/dir/filter.z1p"]);
+    // Writing Z on a 1-port: extension must become .z1p regardless of input.
+    const file = await ts.toFile("/tmp/dir/filter.s9p", "Z", "RI");
+    expect(file.name).toBe("/tmp/dir/filter.z1p");
     await ts.drop();
   });
 
@@ -590,52 +530,6 @@ describe("from_data empty-axis and shape branches", () => {
 });
 
 describe("write_path and format_number edge shapes", () => {
-  function stubDom(): { clicks: string[]; restore: () => void } {
-    const g = globalThis as unknown as Record<string, unknown>;
-    const clicks: string[] = [];
-    const fakeAnchor = () => ({
-      set href(_v: string) {},
-      set download(v: string) {
-        clicks.push(String(v));
-      },
-      click() {},
-    });
-    // Patch the individual members writeFile touches, never the `document` /
-    // `URL` globals themselves: under a real browser those are non-configurable,
-    // so redefining them throws. `document.createElement` and the two URL
-    // methods are writable in both realms; under Node `document` is absent, so
-    // install a minimal one there.
-    const doc = g.document as { createElement: typeof document.createElement } | undefined;
-    let restoreDoc: () => void = () => {};
-    if (doc) {
-      const origCreateElement = doc.createElement;
-      doc.createElement = (() => fakeAnchor()) as unknown as typeof document.createElement;
-      restoreDoc = () => {
-        doc.createElement = origCreateElement;
-      };
-    } else {
-      Object.defineProperty(g, "document", {
-        value: { createElement: () => fakeAnchor() },
-        configurable: true,
-      });
-      restoreDoc = () => {
-        delete g.document;
-      };
-    }
-    const origCreate = URL.createObjectURL as unknown;
-    const origRevoke = URL.revokeObjectURL as unknown;
-    URL.createObjectURL = (() => "blob:stub") as unknown as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as unknown as typeof URL.revokeObjectURL;
-    return {
-      clicks,
-      restore: () => {
-        restoreDoc();
-        URL.createObjectURL = origCreate as typeof URL.createObjectURL;
-        URL.revokeObjectURL = origRevoke as typeof URL.revokeObjectURL;
-      },
-    };
-  }
-
   it("an empty-string path uses the bare name", async () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText(
@@ -643,13 +537,10 @@ describe("write_path and format_number edge shapes", () => {
       1,
       "/tmp/dir/filter.s1p",
     );
-    const dom = stubDom();
-    try {
-      await ts.writeFile("", "S", "RI");
-    } finally {
-      dom.restore();
-    }
-    expect(dom.clicks).toEqual(["filter.s1p"]);
+    // toFile wraps core's {filename, bytes} into a File and returns it — no
+    // DOM touched; the filename decision is core's (write_path).
+    const file = await ts.toFile("", "S", "RI");
+    expect(file.name).toBe("filter.s1p");
     await ts.drop();
   });
 

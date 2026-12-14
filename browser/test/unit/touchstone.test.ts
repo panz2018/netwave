@@ -189,63 +189,29 @@ describe("browser touchstone write", () => {
     await ts.drop();
   });
 
-  it("writeFile downloads under the core-corrected filename", async () => {
+  it("toFile returns a File under the core-corrected filename", async () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
-    // Platform-glue stubs: the shell's Blob + <a download> is the only DOM
-    // it touches; the filename decision is core's (write_path). Stubbed
-    // unconditionally so the same test runs under Node and a real browser.
-    const clicks: string[] = [];
-    let blobs = 0;
-    const g = globalThis as unknown as Record<string, unknown>;
-    // `document` is getter-only on Window (browser) and absent on Node:
-    // install a minimal scope either way, stubbing createElement.
-    const origDoc = g.document;
-    const fakeDoc = {
-      createElement: (_tag: string) => {
-        const attrs: Record<string, string> = {};
-        return {
-          set href(v: string) {
-            attrs.href = v;
-          },
-          set download(v: string) {
-            attrs.download = v;
-          },
-          click() {
-            clicks.push(String(attrs.download));
-          },
-        };
-      },
-    };
-    if (origDoc) {
-      // Browser: `document` exists (getter-only) — patch createElement on it.
-      (origDoc as { createElement: unknown }).createElement = fakeDoc.createElement;
-    } else {
-      Object.defineProperty(g, "document", { value: fakeDoc, configurable: true });
-    }
-    if (!g.URL) Object.defineProperty(g, "URL", { value: {}, configurable: true });
-    const origCreate = URL.createObjectURL as unknown;
-    const origRevoke = URL.revokeObjectURL as unknown;
-    URL.createObjectURL = (() => {
-      blobs++;
-      return "blob:stub";
-    }) as unknown as typeof URL.createObjectURL;
-    URL.revokeObjectURL = (() => {}) as unknown as typeof URL.revokeObjectURL;
-    try {
-      await ts.writeFile("filter.s9p", "S", "RI");
-      // No path (browser-optional): core write_path falls back to name +
-      // correct extension; exercises the `path ?? null` branch.
-      await ts.writeFile(undefined, "S", "RI");
-    } finally {
-      if (!origDoc) delete g.document;
-      URL.createObjectURL = origCreate as typeof URL.createObjectURL;
-      URL.revokeObjectURL = origRevoke as typeof URL.revokeObjectURL;
-    }
-    // The wrong extension is mechanically impossible: core write_path
-    // rebuilt it from the written parameter + real nports. The path-less
-    // call falls back to the stored name (also filter.s1p).
-    expect(clicks).toEqual(["filter.s1p", "filter.s1p"]);
-    expect(blobs).toBe(2);
+    // The shell wraps core's {filename, bytes} into a File — no DOM, no
+    // automatic download; the filename decision is core's (write_path).
+    const withPath = await ts.toFile("filter.s9p", "S", "RI");
+    expect(withPath).toBeInstanceOf(File);
+    expect(withPath.name).toBe("filter.s1p");
+    // No path: core write_path falls back to name + correct extension.
+    const noPath = await ts.toFile(undefined, "S", "RI");
+    expect(noPath.name).toBe("filter.s1p");
+    // The File carries the same bytes toBytes produces.
+    const expected = await ts.toBytes("S", "RI");
+    expect(new Uint8Array(await withPath.arrayBuffer())).toEqual(expected);
+    await ts.drop();
+  });
+
+  it("toFile honors the latin-1 encoding alias", async () => {
+    const m = await import("../../src/index.browser.ts");
+    const ts = await m.Touchstone.fromBytes(Uint8Array.from(LATIN1), 1);
+    const file = await ts.toFile("out.s1p", "S", "RI", "ISO-8859-1");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    expect(Array.from(bytes.slice(0, 3))).toEqual([0x21, 0x20, 0xb5]); // µ = single byte B5
     await ts.drop();
   });
 });

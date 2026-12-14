@@ -42,10 +42,18 @@ window.__freq = async () => {
   return Array.from(await back.f);
 };
 // Parse one shared sample through the real File entry; read S/z0/version back.
+// to_file: land the rendered bytes through the real toFile entry (returns a File).
 window.__ts = async (name) => {
   const buf = await (await fetch("/samples/" + name)).arrayBuffer();
   const ts = await m.Touchstone.fromFile(new File([buf], name));
-  return { s: Array.from(await ts.s), z0: Array.from(await ts.z0), version: await ts.version() };
+  const file = await ts.toFile("roundtrip.s2p", "S", "RI");
+  const toFile = new Uint8Array(await file.arrayBuffer());
+  return {
+    s: Array.from(await ts.s),
+    z0: Array.from(await ts.z0),
+    version: await ts.version(),
+    toFile: Array.from(toFile),
+  };
 };
 </script></body></html>`;
 
@@ -92,15 +100,17 @@ try {
   const axis = await page.evaluate(() => window.__freq());
   writeF64(join(out, "browser", "freq.bin"), axis);
 
-  // Touchstone samples: s/z0/version per sample (names match the node end).
+  // Touchstone samples: s/z0/version/to_file per sample (names match the node end).
   for (const c of ["s1p", "s2p", "s4p"]) {
     const sample = `dut.${c}`;
-    const { s, z0, version } = await page.evaluate((n) => window.__ts(n), sample);
+    const { s, z0, version, toFile } = await page.evaluate((n) => window.__ts(n), sample);
     const dir = join(out, "browser", sample.replace(/ /g, "_"));
     mkdirSync(dir, { recursive: true });
     writeF64(join(dir, "s.bin"), s);
     writeF64(join(dir, "z0.bin"), z0);
     writeFileSync(join(dir, "version.txt"), version);
+    // to_file: the rendered bytes land verbatim for the comparator.
+    writeFileSync(join(dir, "to_file.bin"), Buffer.from(Uint8Array.from(toFile)));
   }
 } finally {
   await browser.close();

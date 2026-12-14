@@ -80,9 +80,15 @@ describe("touchstone node factories", () => {
     expect(Array.from(ts.z0)).toEqual([50.0, 45.0]);
   });
 
+  it("fromFile guesses latin-1 when UTF-8 is invalid", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nw-"));
+    const path = join(dir, "dut.s1p");
+    await import("node:fs").then((fs) => fs.writeFileSync(path, Buffer.from(LATIN1)));
+    const ts = await Touchstone.fromFile(path);
+    expect(ts.comments).toBe("\u00b5");
+  });
+
   it("fromFile rejects a missing path", async () => {
-    // read_to_string fails on a nonexistent path; the map_err arm quotes the
-    // path and the OS error rather than panicking.
     await expect(Touchstone.fromFile("/nonexistent/dir/absent.s1p")).rejects.toThrow(/absent\.s1p/);
   });
 
@@ -225,19 +231,42 @@ describe("touchstone node write", () => {
     expect(Array.from(back.z0)).toEqual(Array.from(ts.z0));
   });
 
-  it("writeFile corrects the extension", async () => {
+  it("toFile corrects the extension", async () => {
     const ts = Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
     const dir = mkdtempSync(join(tmpdir(), "nw-"));
-    await ts.writeFile(join(dir, "filter.s9p"), "S", "RI");
+    await ts.toFile(join(dir, "filter.s9p"), "S", "RI");
     expect(existsSync(join(dir, "filter.s1p"))).toBe(true);
     expect(existsSync(join(dir, "filter.s9p"))).toBe(false);
   });
 
-  it("writeFile rejects an unwritable path", async () => {
-    // Writing into a nonexistent directory fails at the OS level; the
-    // write_file map_err arm propagates the IO error rather than panicking.
+  it("toFile lands the same bytes as toBytes", async () => {
     const ts = Touchstone.fromText(S1P, 1);
-    await expect(ts.writeFile("/nonexistent/dir/out.s1p", "S", "RI")).rejects.toThrow();
+    const dir = mkdtempSync(join(tmpdir(), "nw-"));
+    const out = join(dir, "out.s1p");
+    await ts.toFile(out, "S", "RI");
+    const landed = await import("node:fs").then((fs) => fs.readFileSync(out));
+    expect(Array.from(landed)).toEqual(Array.from(ts.toBytes("S", "RI")));
+  });
+
+  it("toFile honors the latin-1 encoding alias", async () => {
+    const ts = Touchstone.fromBytes(LATIN1, 1);
+    const dir = mkdtempSync(join(tmpdir(), "nw-"));
+    const out = join(dir, "out.s1p");
+    await ts.toFile(out, "S", "RI", "ISO-8859-1");
+    const landed = await import("node:fs").then((fs) => fs.readFileSync(out));
+    expect(landed[2]).toBe(0xb5); // µ as single latin-1 byte
+  });
+
+  it("toFile rejects a char beyond U+00FF under latin-1", async () => {
+    // U+4E2D (CJK) has no latin-1 byte; the encoder must reject, not truncate.
+    const ts = Touchstone.fromText(`! \u4e2d\n${S1P}`, 1);
+    const dir = mkdtempSync(join(tmpdir(), "nw-"));
+    await expect(ts.toFile(join(dir, "out.s1p"), "S", "RI", "ISO-8859-1")).rejects.toThrow();
+  });
+
+  it("toFile rejects an unwritable path", async () => {
+    const ts = Touchstone.fromText(S1P, 1);
+    await expect(ts.toFile("/nonexistent/dir/out.s1p", "S", "RI")).rejects.toThrow();
   });
 });
 
