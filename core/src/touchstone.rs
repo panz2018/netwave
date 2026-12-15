@@ -458,11 +458,12 @@ impl Touchstone {
     }
 
     /// Fetch Touchstone text over HTTP and parse it via [`Touchstone::from_text`].
-    /// Native-only: the I/O backend is reqwest (rustls). The browser reaches
-    /// `from_url` through its own fetch glue and calls [`Touchstone::from_text`]
-    /// with the fetched body, so core never links a wasm HTTP stack. The URL's
-    /// last path segment feeds the name pipeline (nports inference + stem).
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-http"))]
+    /// Enabled by the `native-http` feature; the I/O backend is reqwest (rustls).
+    /// The browser reaches `from_url` through its own fetch glue and calls
+    /// [`Touchstone::from_text`] with the fetched body, so it never enables this
+    /// feature. The URL's last path segment feeds the name pipeline (nports
+    /// inference + stem).
+    #[cfg(feature = "native-http")]
     pub async fn from_url(url: &str) -> Result<Self, TouchstoneError> {
         let text = Self::fetch_text(url).await?;
         let path = Self::url_filename(url);
@@ -483,7 +484,7 @@ impl Touchstone {
     }
 
     /// Native HTTP backend: reqwest (rustls). Non-2xx surfaces verbatim.
-    #[cfg(all(not(target_arch = "wasm32"), feature = "native-http"))]
+    #[cfg(feature = "native-http")]
     async fn fetch_text(url: &str) -> Result<String, TouchstoneError> {
         let resp = reqwest::get(url)
             .await
@@ -854,10 +855,7 @@ impl Touchstone {
     /// (zero-copy: the JS view points at this very buffer). Not a
     /// user-facing surface (users read/write through `s`); the `Arc` type
     /// never crosses an FFI boundary, so it cannot surface by construction.
-    /// Native-only: the browser worker returns a structured-clone copy, never
-    /// an `Arc`, so this is excluded from the wasm artifact (and its coverage
-    /// denominator).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// The browser worker returns a structured-clone copy, never an `Arc`.
     pub fn s_arc(&self) -> Arc<Vec<f64>> {
         Arc::clone(&self.s)
     }
@@ -868,10 +866,7 @@ impl Touchstone {
     /// consistent with the axis and z0 by construction, no runtime check.
     /// Errors while a zero-copy view is shared out (`Arc` strong count > 1):
     /// during that window the data is written through the borrowed view
-    /// (`s()`), not through here. Native-only: it backs the node zero-copy
-    /// write path, so it is excluded from the wasm artifact (and its coverage
-    /// denominator).
-    #[cfg(not(target_arch = "wasm32"))]
+    /// (`s()`), not through here. It backs the node zero-copy write path.
     pub fn s_mut(&mut self) -> Result<&mut [f64], TouchstoneError> {
         Arc::get_mut(&mut self.s)
             .map(Vec::as_mut_slice)
@@ -1334,10 +1329,9 @@ impl Touchstone {
         }
     }
 
-    /// Native file write: `write_path` + `to_bytes` + `std::fs::write`.
-    /// Native-only (the browser writes through a DOM blob download).
+    /// File write: `write_path` + `to_bytes` + `std::fs::write`. The browser
+    /// writes through a DOM blob download instead, so it never calls this.
     /// `encoding` matches [`Touchstone::to_bytes`] (default UTF-8).
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn to_file(
         &self,
         path: &str,
@@ -1352,9 +1346,8 @@ impl Touchstone {
         })
     }
 
-    /// Native file read: `std::fs::read` (bytes) → [`Touchstone::from_bytes`]
-    /// guess chain. Native-only; the filename feeds the name pipeline.
-    #[cfg(not(target_arch = "wasm32"))]
+    /// File read: `std::fs::read` (bytes) → [`Touchstone::from_bytes`] guess
+    /// chain. The filename feeds the name pipeline.
     pub fn from_file(path: &str) -> Result<Self, TouchstoneError> {
         let bytes = std::fs::read(path).map_err(|e| TouchstoneError::Syntax {
             token: format!("{path}: {e}"),

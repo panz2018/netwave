@@ -1,6 +1,6 @@
 //! File-boundary contract: `from_file` reads bytes and decodes through the
 //! same guess chain as `from_bytes` (UTF-8 strict → latin-1 fallback), so a
-//! latin-1 file parses instead of erroring. Native-only (cfg not wasm32).
+//! latin-1 file parses instead of erroring.
 
 use netwave::touchstone::Touchstone;
 

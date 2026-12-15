@@ -76,6 +76,26 @@ def test_missing_scan_dirs_are_not_errors(tmp_path: Path) -> None:
     assert check_vocab.check_code_patterns(tmp_path) == []
 
 
+def test_platform_cfg_in_core_src_is_error(tmp_path: Path) -> None:
+    _mk(tmp_path, "core/Cargo.toml", '[package]\nname = "netwave"\n')
+    _mk(tmp_path, "core/src/x.rs", '#[cfg(target_arch = "wasm32")]\nfn f() {}\n')
+    errs = check_vocab.check_core_purity(tmp_path)
+    assert any("target_arch" in e for e in errs)
+
+
+def test_platform_cfg_in_core_manifest_is_error(tmp_path: Path) -> None:
+    _mk(tmp_path, "core/src/x.rs", "pub fn f() {}\n")
+    _mk(tmp_path, "core/Cargo.toml", "[target.'cfg(not(target_os = \"none\"))'.dependencies]\n")
+    errs = check_vocab.check_core_purity(tmp_path)
+    assert any("target_os" in e for e in errs)
+
+
+def test_platform_free_core_src_passes(tmp_path: Path) -> None:
+    _mk(tmp_path, "core/src/x.rs", "pub fn f() -> u32 {\n    1\n}\n")
+    _mk(tmp_path, "core/Cargo.toml", '[package]\nname = "netwave"\n')
+    assert check_vocab.check_core_purity(tmp_path) == []
+
+
 def test_real_repo_is_clean() -> None:
     assert check_vocab.check_code_patterns(check_vocab.ROOT) == []
 

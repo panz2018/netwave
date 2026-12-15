@@ -21,7 +21,10 @@ rm -rf target/llvm-cov-target
 # coverage/ is gitignored and absent on a clean checkout, and llvm-cov
 # does not create parent dirs of --output-path — create it first.
 mkdir -p coverage
-cargo llvm-cov -p netwave --codecov --output-path coverage/coverage-core.json
+# native-http is on so from_url/fetch_text join the graded denominator and the
+# httpmock url suite runs here (cargo llvm-cov executes every test of the
+# package, so no separate cargo test step is needed for the feature).
+cargo llvm-cov -p netwave --features native-http --codecov --output-path coverage/coverage-core.json
 python3 scripts/coverage_gate.py coverage/coverage-core.json 100
 cargo build --workspace --all-targets
 

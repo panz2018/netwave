@@ -25,6 +25,14 @@ if ! rustup target list --installed 2>/dev/null | grep -q '^wasm32-unknown-unkno
   echo "wasm32-unknown-unknown target not installed — add it with: rustup target add wasm32-unknown-unknown" >&2
   exit 1
 fi
+# Core purity gate: the browser build enables no core feature, so the wasm32
+# dependency tree MUST carry no HTTP stack (reqwest). This replaces the compile
+# guarantee the removed Cargo target gate used to give — core's from_url backend
+# is now a plain feature, so the guarantee lives here instead.
+if cargo tree --offline -p netwave --target wasm32-unknown-unknown 2>/dev/null | grep -qw reqwest; then
+  echo "wasm32 dependency tree of netwave contains reqwest — core must not link an HTTP stack into the browser artifact" >&2
+  exit 1
+fi
 # Chromium probe: the real-browser suite needs a playwright chromium. Detect the
 # playwright browser cache; never auto-install (CI installs it in its own step).
 pw_cache="${PLAYWRIGHT_BROWSERS_PATH:-$HOME/.cache/ms-playwright}"

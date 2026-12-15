@@ -14,18 +14,16 @@ strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
 # Core is a pure math library: zero binding deps. Every binding (python, node,
 # browser) lives in its own crate and attaches its own macros to its own types.
-# from_url backend, cfg-gated by target so the wasm artifact never links reqwest
-# (CI asserts the wasm32 dependency tree). The browser reaches from_url through
-# its own fetch glue and calls core's from_text, so core has no wasm HTTP path.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The from_url backend is an optional feature, not a target gate: reqwest is
+# platform-adaptive and the browser reaches from_url through its own fetch glue
+# and calls core's from_text, so the browser build never enables this feature
+# and the wasm artifact carries no HTTP stack (the browser test entry asserts
+# the wasm32 dependency tree).
 reqwest = { version = "0.13", default-features = false, features = ["rustls"], optional = true }
-tokio = { version = "1", optional = true }
 
 [features]
 # Native HTTP for from_url (reqwest + rustls, no system OpenSSL).
-native-http = ["dep:reqwest", "dep:tokio"]
-# Test-only: httpmock server for from_url unit tests (native).
-test-http = ["native-http"]
+native-http = ["dep:reqwest"]
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }
