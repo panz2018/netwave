@@ -46,22 +46,21 @@ export function dumpCoverage(
 /** @internal Install a fetch stub on the worker's own global so a later
  * `fromUrl` drives core's fetch error arms. web_sys looks up `fetch` on the
  * global at call time (`arg0.fetch(...)` in the glue), so replacing it here is
- * observed by wasm. `reject` makes `Response.text()` reject (the text-await
- * error arm); `nonstring` resolves it to a number (the non-utf8 arm — Rust's
- * `as_string()` yields None); `invalid` resolves a string that is not valid
- * Touchstone (the parse-error arm — core's `from_text` rejects it). Coverage-chain
+ * observed by wasm. `reject` makes `Response.arrayBuffer()` reject (the
+ * await error arm); `invalid` resolves bytes that are not valid Touchstone
+ * (the parse-error arm — core's `from_bytes` rejects them). Coverage-chain
  * only: production never calls it. */
-export function installFetchStub(mode: "textthrow" | "reject" | "nonstring" | "invalid"): void {
+export function installFetchStub(mode: "textthrow" | "reject" | "invalid"): void {
   const scope = globalThis as unknown as { fetch: typeof fetch };
-  // web_sys maps a synchronous throw from `text()` to Rust `Err` (the
-  // `resp.text().map_err` arm); a rejected Promise maps to the await error
-  // arm; a non-string resolve makes Rust `as_string()` yield None (non-utf8);
-  // an invalid Touchstone string makes core's `from_text` reject (parse arm).
-  const text = () => {
-    if (mode === "textthrow") throw new Error("stub text throw");
-    if (mode === "reject") return Promise.reject(new Error("stub text reject"));
-    if (mode === "invalid") return Promise.resolve("not a touchstone file");
-    return Promise.resolve(12345);
+  // web_sys maps a synchronous throw from `arrayBuffer()` to Rust `Err` (the
+  // `resp.array_buffer().map_err` arm); a rejected Promise maps to the await
+  // error arm; invalid Touchstone bytes make core's `from_bytes` reject
+  // (parse arm).
+  const arrayBuffer = () => {
+    if (mode === "textthrow") throw new Error("stub arrayBuffer throw");
+    if (mode === "reject") return Promise.reject(new Error("stub arrayBuffer reject"));
+    return Promise.resolve(new TextEncoder().encode("not a touchstone file").buffer as ArrayBuffer);
   };
-  scope.fetch = (() => Promise.resolve({ ok: true, status: 200, text })) as unknown as typeof fetch;
+  scope.fetch = (() =>
+    Promise.resolve({ ok: true, status: 200, arrayBuffer })) as unknown as typeof fetch;
 }

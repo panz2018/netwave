@@ -139,6 +139,6 @@ mod __cov {
         // resolve_fetch_scope error synchronously, so the instrumented wasm
         // counts that arm (the dependency-injection point replacing core's old
         // unreachable fetch arm).
-        crate::touchstone_glue::drive_fetch_reject_arm();
+        crate::touchstone_glue::drive_fetch_bytes_reject_arm();
     }
 }

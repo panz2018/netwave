@@ -53,12 +53,11 @@ export type ControlRequest =
   | { control: "stubFetch"; mode: FetchStubMode };
 
 /** @internal Which fetch failure a `stubFetch` control message installs:
- * `textthrow` makes `Response.text()` throw synchronously (drives the
- * `resp.text().map_err` arm); `reject` makes it return a rejected Promise
- * (drives the await error arm); `nonstring` resolves it to a non-string
- * (drives the non-utf8 arm); `invalid` resolves a string that is not valid
- * Touchstone (drives the parse-error arm in `fromUrl`). */
-export type FetchStubMode = "textthrow" | "reject" | "nonstring" | "invalid";
+ * `textthrow` makes `Response.arrayBuffer()` throw synchronously (drives the
+ * `resp.array_buffer().map_err` arm); `reject` makes it return a rejected
+ * Promise (drives the await error arm); `invalid` resolves bytes that are not
+ * valid Touchstone (drives the parse-error arm in `fromUrl`). */
+export type FetchStubMode = "textthrow" | "reject" | "invalid";
 
 /** Coverage-chain reply payload: the raw profraw bytes (structuredClone
  * carries them across the worker boundary; the base64 encoding is only for

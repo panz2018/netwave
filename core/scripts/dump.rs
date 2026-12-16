@@ -30,7 +30,7 @@ fn main() -> std::io::Result<()> {
     use netwave::touchstone::{Touchstone, TouchstoneFormat, TouchstoneParameter};
     for case in ["s1p", "s2p", "s4p"] {
         let p = format!("oracle/samples/dut.{case}");
-        let ts = Touchstone::from_file(&p).unwrap();
+        let ts = Touchstone::from_file(&p, None, None).unwrap();
         let sample_dir = core_dir.join(format!("dut.{case}"));
         std::fs::create_dir_all(&sample_dir)?;
         let sbytes: &[u8] =

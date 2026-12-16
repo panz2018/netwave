@@ -457,17 +457,23 @@ impl Touchstone {
         }
     }
 
-    /// Fetch Touchstone text over HTTP and parse it via [`Touchstone::from_text`].
-    /// Enabled by the `native-http` feature; the I/O backend is reqwest (rustls).
-    /// The browser reaches `from_url` through its own fetch glue and calls
-    /// [`Touchstone::from_text`] with the fetched body, so it never enables this
-    /// feature. The URL's last path segment feeds the name pipeline (nports
-    /// inference + stem).
+    /// Fetch Touchstone bytes over HTTP and parse them via
+    /// [`Touchstone::from_bytes`]: the guess chain (UTF-8 → latin-1) or an
+    /// explicit `encoding` instruction — the HTTP `charset` header never
+    /// participates. Enabled by `native-http` (reqwest/rustls); the browser
+    /// reaches `from_url` through its own fetch glue and calls core's
+    /// `from_bytes`, so it never enables this feature. The URL's last path
+    /// segment feeds the name pipeline; explicit `nports` overrides the
+    /// filename inference (as in [`Touchstone::from_bytes`]).
     #[cfg(feature = "native-http")]
-    pub async fn from_url(url: &str) -> Result<Self, TouchstoneError> {
-        let text = Self::fetch_text(url).await?;
+    pub async fn from_url(
+        url: &str,
+        nports: Option<usize>,
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<Self, TouchstoneError> {
+        let bytes = Self::fetch_bytes(url).await?;
         let path = Self::url_filename(url);
-        Self::from_text(&text, None, path.as_deref())
+        Self::from_bytes(&bytes, nports, path.as_deref(), encoding)
     }
 
     /// URL → name-pipeline filename: strip any query/fragment so
@@ -483,9 +489,10 @@ impl Touchstone {
         if name.is_empty() { None } else { Some(name) }
     }
 
-    /// Native HTTP backend: reqwest (rustls). Non-2xx surfaces verbatim.
+    /// Native HTTP backend: reqwest (rustls). Body delivered as raw bytes —
+    /// decoding is the caller's contract. Non-2xx surfaces verbatim.
     #[cfg(feature = "native-http")]
-    async fn fetch_text(url: &str) -> Result<String, TouchstoneError> {
+    async fn fetch_bytes(url: &str) -> Result<Vec<u8>, TouchstoneError> {
         let resp = reqwest::get(url)
             .await
             .map_err(|e| TouchstoneError::Fetch {
@@ -499,10 +506,13 @@ impl Touchstone {
                 reason: status.as_str().to_owned(),
             });
         }
-        resp.text().await.map_err(|e| TouchstoneError::Fetch {
-            url: url.to_owned(),
-            reason: e.to_string(),
-        })
+        resp.bytes()
+            .await
+            .map(|b| b.to_vec())
+            .map_err(|e| TouchstoneError::Fetch {
+                url: url.to_owned(),
+                reason: e.to_string(),
+            })
     }
 
     /// Parse the body of a `#` option line (after the `#`): unit / domain /
@@ -1347,12 +1357,17 @@ impl Touchstone {
     }
 
     /// File read: `std::fs::read` (bytes) → [`Touchstone::from_bytes`] guess
-    /// chain. The filename feeds the name pipeline.
-    pub fn from_file(path: &str) -> Result<Self, TouchstoneError> {
+    /// chain. The filename feeds the name pipeline; `nports`/`encoding`
+    /// behave exactly as in [`Touchstone::from_bytes`].
+    pub fn from_file(
+        path: &str,
+        nports: Option<usize>,
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<Self, TouchstoneError> {
         let bytes = std::fs::read(path).map_err(|e| TouchstoneError::Syntax {
             token: format!("{path}: {e}"),
         })?;
-        Self::from_bytes(&bytes, None, Some(path), None)
+        Self::from_bytes(&bytes, nports, Some(path), encoding)
     }
 
     pub fn nports(&self) -> u32 {

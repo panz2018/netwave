@@ -43,7 +43,7 @@ where
 /// lives only inside the resident worker, so the global is a
 /// `WorkerGlobalScope` — never a main-thread `Window`. A scope without fetch
 /// capability errors synchronously (before any await), so the coverage driver
-/// reaches that arm by polling `fetch_text` with a non-scope global.
+/// reaches that arm by polling `fetch_bytes` with a non-scope global.
 fn resolve_fetch_scope(global: &JsValue, url: &str) -> Result<js_sys::Promise, JsValue> {
     if let Some(w) = global.dyn_ref::<web_sys::WorkerGlobalScope>() {
         Ok(w.fetch_with_str(url))
@@ -53,19 +53,19 @@ fn resolve_fetch_scope(global: &JsValue, url: &str) -> Result<js_sys::Promise, J
 }
 
 /// Coverage-chain driver: reach the "no fetch-capable global scope" arm AND its
-/// `map_err` closure in [`fetch_text`]. The arm is synchronous (before any
-/// await), so polling `fetch_text` once with a non-scope global runs the body
+/// `map_err` closure in [`fetch_bytes`]. The arm is synchronous (before any
+/// await), so polling `fetch_bytes` once with a non-scope global runs the body
 /// up to the error and completes it — counting both the reject branch and the
 /// closure that wraps it into a `Fetch` error. Compiled only under the
 /// `coverage` feature; production builds exclude it.
 #[cfg(feature = "coverage")]
-pub fn drive_fetch_reject_arm() {
+pub fn drive_fetch_bytes_reject_arm() {
     use std::future::Future;
     use std::pin::pin;
     use std::task::{Context, Waker};
 
     let fake_global = JsValue::from_str("not-a-scope");
-    let mut future = pin!(fetch_text(&fake_global, "http://example.invalid/x.s1p"));
+    let mut future = pin!(fetch_bytes(&fake_global, "http://example.invalid/x.s1p"));
     // The future errors synchronously (before its first await), so a single
     // poll returns `Ready` and the noop waker is never invoked.
     let mut cx = Context::from_waker(Waker::noop());
@@ -73,16 +73,18 @@ pub fn drive_fetch_reject_arm() {
 }
 
 /// Browser HTTP backend: `fetch` on the given scope (Promise; the main thread
-/// never runs wasm during I/O — fetch runs in the worker). Non-OK status
-/// surfaces verbatim.
+/// never runs wasm during I/O — fetch runs in the worker). Delivers the body as
+/// raw bytes via `arrayBuffer` — decoding is the caller's (`from_bytes`)
+/// contract, so the `charset` header never steers it. Non-OK status surfaces
+/// verbatim.
 ///
 /// The scope is a parameter, not `js_sys::global()`: production passes the real
 /// worker global, the coverage driver passes a non-scope value so the "no
 /// fetch-capable scope" arm is reachable.
-async fn fetch_text(
+async fn fetch_bytes(
     global: &JsValue,
     url: &str,
-) -> Result<String, netwave::touchstone::TouchstoneError> {
+) -> Result<Vec<u8>, netwave::touchstone::TouchstoneError> {
     use netwave::touchstone::TouchstoneError;
     let pending = resolve_fetch_scope(global, url).map_err(|e| TouchstoneError::Fetch {
         url: url.to_owned(),
@@ -103,20 +105,17 @@ async fn fetch_text(
             reason: status.to_string(),
         });
     }
-    let text_promise = resp.text().map_err(|e| TouchstoneError::Fetch {
+    let buffer_promise = resp.array_buffer().map_err(|e| TouchstoneError::Fetch {
         url: url.to_owned(),
         reason: format!("{e:?}"),
     })?;
-    let text = wasm_bindgen_futures::JsFuture::from(text_promise)
+    let buffer = wasm_bindgen_futures::JsFuture::from(buffer_promise)
         .await
         .map_err(|e| TouchstoneError::Fetch {
             url: url.to_owned(),
             reason: format!("{e:?}"),
         })?;
-    text.as_string().ok_or_else(|| TouchstoneError::Fetch {
-        url: url.to_owned(),
-        reason: "non-utf8 body".to_owned(),
-    })
+    Ok(js_sys::Uint8Array::new(&buffer).to_vec())
 }
 
 /// Instance dispatch: the numeric-handle half of the shell's `Touchstone`.
@@ -266,17 +265,20 @@ pub fn call_namespace(method: &str, args: &[JsValue]) -> Result<JsValue, JsValue
         // Async in the browser glue (web_sys::fetch): the worker awaits the
         // Promise before posting the reply, so the main thread never runs
         // wasm. The fetch backend lives here (not core) because it is a
-        // wasm-only dependency; the parsed text crosses into core via
-        // `from_text`.
+        // wasm-only dependency; the fetched BYTES cross into core via
+        // `from_bytes`, the same decode chain every other byte boundary uses.
+        // `nports`/`encoding` behave exactly as in `fromBytes`.
         "fromUrl" => {
             let url = arg_str(args, 0)?;
+            let nports = args.get(1).and_then(|v| v.as_f64()).map(|v| v as usize);
+            let enc = js_ts_kw_opt::<TouchstoneEncoding>(args.get(2))?;
             let promise = wasm_bindgen_futures::future_to_promise(async move {
                 let global = js_sys::global();
-                let text = fetch_text(&global, &url)
+                let bytes = fetch_bytes(&global, &url)
                     .await
                     .map_err(|e| js(e.to_string()))?;
                 let path = Touchstone::url_filename(&url);
-                Touchstone::from_text(&text, None, path.as_deref())
+                Touchstone::from_bytes(&bytes, nports, path.as_deref(), enc)
                     .map(|ts| JsValue::from_f64(insert(Box::new(ts)) as f64))
                     .map_err(|e| js(e.to_string()))
             });

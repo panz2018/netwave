@@ -271,18 +271,37 @@ impl Touchstone {
     }
 
     /// Read and parse a file (async AsyncTask; std::fs off the main thread).
-    /// Decoding follows the core `from_bytes` guess chain (UTF-8 → latin-1).
+    /// Decoding follows the core `from_bytes` guess chain (UTF-8 → latin-1);
+    /// `nports`/`encoding` behave exactly as in `fromBytes`.
     #[napi(factory)]
-    pub async fn from_file(path: String) -> Result<Self> {
-        CoreTouchstone::from_file(&path)
+    pub async fn from_file(
+        path: String,
+        nports: Option<u32>,
+        encoding: Option<String>,
+    ) -> Result<Self> {
+        let enc = match encoding.as_deref() {
+            Some(s) => Some(resolve_ts_kw::<netwave::touchstone::TouchstoneEncoding>(s)?),
+            None => None,
+        };
+        CoreTouchstone::from_file(&path, nports.map(|n| n as usize), enc)
             .map(|t| Touchstone(t, false))
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
     /// Fetch over HTTP and parse (async; reqwest rustls backend in core).
+    /// Decoding follows the core `from_bytes` guess chain — the HTTP `charset`
+    /// header never participates; `nports`/`encoding` behave as in `fromBytes`.
     #[napi(factory)]
-    pub async fn from_url(url: String) -> Result<Self> {
-        CoreTouchstone::from_url(&url)
+    pub async fn from_url(
+        url: String,
+        nports: Option<u32>,
+        encoding: Option<String>,
+    ) -> Result<Self> {
+        let enc = match encoding.as_deref() {
+            Some(s) => Some(resolve_ts_kw::<netwave::touchstone::TouchstoneEncoding>(s)?),
+            None => None,
+        };
+        CoreTouchstone::from_url(&url, nports.map(|n| n as usize), enc)
             .await
             .map(|t| Touchstone(t, false))
             .map_err(|e| Error::from_reason(e.to_string()))

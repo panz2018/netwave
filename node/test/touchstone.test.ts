@@ -101,6 +101,18 @@ describe("touchstone node factories", () => {
     await expect(Touchstone.fromFile(path)).rejects.toThrow();
   });
 
+  it("fromFile explicit encoding is an instruction; explicit nports overrides filename", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "nw-"));
+    const latin = join(dir, "dut.s1p");
+    await import("node:fs").then((fs) => fs.writeFileSync(latin, Buffer.from(LATIN1)));
+    await expect(Touchstone.fromFile(latin, undefined, "UTF-8")).rejects.toThrow(/UTF-8/);
+    const wrong = join(dir, "dut.s2p");
+    await import("node:fs").then((fs) => fs.writeFileSync(wrong, Buffer.from(BODY_1P)));
+    const ts = await Touchstone.fromFile(wrong, 1);
+    expect(ts.nports).toBe(1);
+    expect(ts.name).toBe("dut");
+  });
+
   it("fromData derives version from z0 values", () => {
     const f = Frequency.fromF([1.0], "GHz");
     const ts = Touchstone.fromData(f, [10, 0, 20, 90, 30, -90, 40, 180], [50.0, 45.0], "Z");
@@ -350,6 +362,31 @@ describe("touchstone node fromUrl", () => {
       await expect(Touchstone.fromUrl(`http://127.0.0.1:${port}/missing.s1p`)).rejects.toThrow(
         /404/,
       );
+    } finally {
+      server.close();
+    }
+  });
+
+  it("decoding follows from_bytes: guess ignores charset header, explicit encoding is an instruction", async () => {
+    const server = createServer((_req, res) => {
+      // latin-1 body while the charset header claims UTF-8.
+      res.writeHead(200, { "content-type": "text/plain; charset=utf-8" });
+      res.end(Buffer.from(LATIN1));
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    try {
+      const ts = await Touchstone.fromUrl(`http://127.0.0.1:${port}/latin/dut.s1p`);
+      expect(ts.comments).toBe("\u00b5");
+      const explicit = await Touchstone.fromUrl(
+        `http://127.0.0.1:${port}/latin/dut.s1p`,
+        undefined,
+        "ISO-8859-1",
+      );
+      expect(explicit.comments).toBe("\u00b5");
+      await expect(
+        Touchstone.fromUrl(`http://127.0.0.1:${port}/latin/dut.s1p`, undefined, "UTF-8"),
+      ).rejects.toThrow(/UTF-8/);
     } finally {
       server.close();
     }

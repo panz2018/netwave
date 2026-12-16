@@ -75,6 +75,26 @@ describe("browser touchstone factories", () => {
     await expect(m.Touchstone.fromUrl("http://127.0.0.1:1/none.s1p")).rejects.toThrow();
   });
 
+  it("fromFile explicit encoding is an instruction; explicit nports overrides filename", async () => {
+    const m = await import("../../src/index.browser.ts");
+    const latin = () => Promise.resolve(LATIN1.slice().buffer as ArrayBuffer as ArrayBuffer);
+    await expect(
+      m.Touchstone.fromFile(
+        { name: "dut.s1p", arrayBuffer: latin } as unknown as File,
+        undefined,
+        "UTF-8",
+      ),
+    ).rejects.toThrow(/UTF-8/);
+    const wrong = () => Promise.resolve(BODY_1P.slice().buffer as ArrayBuffer as ArrayBuffer);
+    const ts = await m.Touchstone.fromFile(
+      { name: "dut.s2p", arrayBuffer: wrong } as unknown as File,
+      1,
+    );
+    expect(await ts.nports()).toBe(1);
+    expect(await ts.name()).toBe("dut");
+    await ts.drop();
+  });
+
   // Node-only: the mock drives the success callback under the fake worker
   // scope. In a real browser the same path is covered by
   // browser/test/e2e/browser-fromurl.test.ts (a same-origin fixture), so skip here.
@@ -104,6 +124,49 @@ describe("browser touchstone factories", () => {
         expect(Array.from(await ts.f)).toEqual([1e9, 2e9]);
         expect(Array.from(await ts.s)).toEqual([1.0, 0.1, 0.9, -0.2]);
         await ts.drop();
+      } finally {
+        vi.unstubAllGlobals();
+        if (hadFetch) scope.fetch = prevFetch;
+        else delete scope.fetch;
+      }
+    },
+  );
+
+  // Node-only: drives the fromUrl decode chain (guess ignores the charset
+  // header, explicit encoding is an instruction) via a fetch stub whose
+  // Response body is latin-1. Real-browser equivalent lives in
+  // browser/test/e2e/browser-fromurl.test.ts.
+  it.skipIf(typeof (globalThis as { window?: unknown }).window !== "undefined")(
+    "fromUrl decoding follows from_bytes: guess ignores charset, explicit encoding is an instruction",
+    async () => {
+      const m = await import("../../src/index.browser.ts");
+      function FakeScope(): void {}
+      Object.defineProperty(FakeScope, Symbol.hasInstance, { value: () => true });
+      const latinResponse = () =>
+        new Response(LATIN1.slice(), {
+          status: 200,
+          headers: { "content-type": "text/plain; charset=utf-8" },
+        });
+      const scope = globalThis.self as unknown as { fetch?: unknown };
+      const hadFetch = "fetch" in scope;
+      const prevFetch = scope.fetch;
+      vi.stubGlobal("Window", FakeScope);
+      vi.stubGlobal("WorkerGlobalScope", FakeScope);
+      scope.fetch = vi.fn().mockImplementation(() => Promise.resolve(latinResponse()));
+      try {
+        const guessed = await m.Touchstone.fromUrl("http://example.test/latin.s1p");
+        expect(await guessed.comments()).toBe("\u00b5");
+        await guessed.drop();
+        const explicit = await m.Touchstone.fromUrl(
+          "http://example.test/latin.s1p",
+          undefined,
+          "ISO-8859-1",
+        );
+        expect(await explicit.comments()).toBe("\u00b5");
+        await explicit.drop();
+        await expect(
+          m.Touchstone.fromUrl("http://example.test/latin.s1p", undefined, "UTF-8"),
+        ).rejects.toThrow(/UTF-8/);
       } finally {
         vi.unstubAllGlobals();
         if (hadFetch) scope.fetch = prevFetch;

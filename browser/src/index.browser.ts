@@ -256,23 +256,27 @@ export class Touchstone {
 
   /** Read a `File` and parse it in the worker. The bytes are MOVED via
    * transfer (single ownership): afterwards the caller's
-   * buffer is detached. The filename rides along for the name pipeline. */
-  static async fromFile(file: File): Promise<Touchstone> {
+   * buffer is detached. The filename rides along for the name pipeline.
+   * `nports`/`encoding` behave exactly as in `fromBytes`. */
+  static async fromFile(file: File, nports?: number, encoding?: string): Promise<Touchstone> {
     const buf = (await file.arrayBuffer()) as ArrayBuffer;
     const handle = await call<Handle>(
       "touchstone",
       "fromBytes",
-      [new Uint8Array(buf), null, file.name, null],
+      [new Uint8Array(buf), nports ?? null, file.name, encoding ?? null],
       [buf],
     );
     return new Touchstone(handle);
   }
 
   /** Fetch over HTTP inside the worker and parse (Promise; the main thread
-   * never runs wasm). CORS/network errors reject
-   * verbatim. */
-  static fromUrl(url: string): Promise<Touchstone> {
-    return call<Handle>("touchstone", "fromUrl", [url]).then((handle) => new Touchstone(handle));
+   * never runs wasm). CORS/network errors reject verbatim. Decoding follows
+   * the `fromBytes` contract — the HTTP `charset` header never participates;
+   * `nports`/`encoding` behave as in `fromBytes`. */
+  static fromUrl(url: string, nports?: number, encoding?: string): Promise<Touchstone> {
+    return call<Handle>("touchstone", "fromUrl", [url, nports ?? null, encoding ?? null]).then(
+      (handle) => new Touchstone(handle),
+    );
   }
 
   /** Pure-data factory (construction only through

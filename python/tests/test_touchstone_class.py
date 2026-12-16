@@ -347,15 +347,23 @@ def test_bytes_roundtrip_bit_exact_same_encoding() -> None:
 
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:  # noqa: N802
+        if self.path.startswith("/latin/"):
+            # latin-1 body while the charset header claims UTF-8: the header
+            # must never steer decoding (the guess chain owns it).
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.end_headers()
+            self.wfile.write(_LATIN1)
+            return
         if self.path.startswith("/data/"):
             body = S1P.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
             self.end_headers()
             self.wfile.write(body)
-        else:
-            self.send_response(404)
-            self.end_headers()
+            return
+        self.send_response(404)
+        self.end_headers()
 
     def log_message(self, *args: object) -> None:
         pass
@@ -375,6 +383,39 @@ def test_from_url_and_http_error() -> None:
             netwave.Touchstone.from_url(f"http://127.0.0.1:{port}/missing.s1p")
     finally:
         server.shutdown()
+
+
+def test_from_url_decoding_contract() -> None:
+    # Same contract as from_bytes: guess chain ignores the charset header,
+    # explicit encoding is an instruction, explicit nports overrides the
+    # filename inference.
+    server = HTTPServer(("127.0.0.1", 0), _Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        ts = netwave.Touchstone.from_url(f"http://127.0.0.1:{port}/latin/dut.s1p")
+        assert ts.comments == "\u00b5"
+        ts = netwave.Touchstone.from_url(
+            f"http://127.0.0.1:{port}/latin/dut.s1p", encoding="ISO-8859-1"
+        )
+        assert ts.comments == "\u00b5"
+        with pytest.raises(ValueError, match="UTF-8"):
+            netwave.Touchstone.from_url(f"http://127.0.0.1:{port}/latin/dut.s1p", encoding="UTF-8")
+    finally:
+        server.shutdown()
+
+
+def test_from_file_explicit_encoding_and_nports(tmp_path) -> None:
+    p = tmp_path / "dut.s1p"
+    p.write_bytes(_LATIN1)
+    with pytest.raises(ValueError, match="UTF-8"):
+        netwave.Touchstone.from_file(str(p), encoding="UTF-8")
+    q = tmp_path / "dut.s2p"
+    q.write_bytes(_BODY_1P)
+    ts = netwave.Touchstone.from_file(str(q), 1)
+    assert ts.nports == 1
+    assert ts.name == "dut"
 
 
 def test_drop_is_idempotent_and_post_drop_raises() -> None:

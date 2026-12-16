@@ -353,28 +353,45 @@ impl Touchstone {
     }
 
     /// Read and parse a file (sync; the GIL is released during I/O). Decoding
-    /// follows the core `from_bytes` guess chain (UTF-8 → latin-1).
+    /// follows the core `from_bytes` guess chain (UTF-8 → latin-1);
+    /// `nports`/`encoding` behave exactly as in `from_bytes`.
     #[staticmethod]
-    fn from_file(py: Python<'_>, path: &str) -> PyResult<Self> {
+    #[pyo3(signature = (path, nports = None, encoding = None))]
+    fn from_file(
+        py: Python<'_>,
+        path: &str,
+        nports: Option<usize>,
+        encoding: Option<&str>,
+    ) -> PyResult<Self> {
         let owned = path.to_owned();
+        let enc = arg_opt_encoding(encoding)?;
         py.detach(move || {
-            CoreTouchstone::from_file(&owned)
+            CoreTouchstone::from_file(&owned, nports, enc)
                 .map(|t| Touchstone(t, false))
                 .map_err(ts_err)
         })
     }
 
     /// Fetch over HTTP and parse (sync; the GIL is released during I/O;
-    /// reqwest rustls backend in core).
+    /// reqwest rustls backend in core). Decoding follows the core
+    /// `from_bytes` guess chain — the HTTP `charset` header never
+    /// participates; `nports`/`encoding` behave as in `from_bytes`.
     #[staticmethod]
-    fn from_url(py: Python<'_>, url: &str) -> PyResult<Self> {
+    #[pyo3(signature = (url, nports = None, encoding = None))]
+    fn from_url(
+        py: Python<'_>,
+        url: &str,
+        nports: Option<usize>,
+        encoding: Option<&str>,
+    ) -> PyResult<Self> {
         let owned = url.to_owned();
-        py.detach(|| {
+        let enc = arg_opt_encoding(encoding)?;
+        py.detach(move || {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
                 .map_err(|e| PyValueError::new_err(e.to_string()))?;
-            rt.block_on(CoreTouchstone::from_url(&owned))
+            rt.block_on(CoreTouchstone::from_url(&owned, nports, enc))
                 .map(|t| Touchstone(t, false))
                 .map_err(ts_err)
         })
