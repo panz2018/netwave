@@ -63,6 +63,15 @@ def compare(ref: list, ends: dict, tol: float):
     return None
 
 
+def compare_exact(ref: str, ends: dict):
+    """Compare exact string metadata through the same decision path used by
+    the anti-tautology self-check."""
+    for name in ENDS:
+        if ends[name] != ref:
+            return (name, f"core vs {name}: {ref!r} vs {ends[name]!r}")
+    return None
+
+
 def main() -> int:
     if len(sys.argv) < 2:
         print(__doc__, file=sys.stderr)
@@ -112,6 +121,14 @@ def main() -> int:
         if len(set(vers.values())) != 1:
             print(f"FAIL ts {sample} version: {vers}")
             return 1
+        npoints = {
+            end: (root / end / name / "npoints.txt").read_text(encoding="utf-8").strip()
+            for end in ENDS
+        }
+        npoints_result = compare_exact(npoints["core"], npoints)
+        if npoints_result is not None:
+            print(f"FAIL ts {sample} npoints: {npoints_result[1]}")
+            return 1
         # to_file: the rendered bytes every end lands must be identical.
         to_file = {end: (root / end / name / "to_file.bin").read_bytes() for end in ENDS}
         if len(set(to_file.values())) != 1:
@@ -119,6 +136,22 @@ def main() -> int:
             return 1
         ts_s[sample] = s
     print("TOUCHSTONE PASS: core==python==node bit-exact, browser within tol")
+
+    # The integer metadata comparison must also be able to fail: a wrong
+    # npoints value is a contract violation, not a tolerance case.
+    sample = SAMPLES[0]
+    name = sanitize(sample)
+    npoints = {
+        end: (root / end / name / "npoints.txt").read_text(encoding="utf-8").strip()
+        for end in ENDS
+    }
+    tampered = dict(npoints)
+    tampered["python"] = str(int(tampered["python"]) + 1)
+    result = compare_exact(npoints["core"], tampered)
+    if result is None or result[0] != "python":
+        print("SELF-CHECK FAIL: npoints perturbation was not detected at python")
+        return 1
+    print("SELF-CHECK PASS: npoints perturbation detected at python")
 
     # Anti-tautology self-check: perturb an in-memory copy of each
     # non-reference end's Touchstone S data at a RANDOM sample and RANDOM

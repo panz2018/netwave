@@ -144,6 +144,9 @@ impl resources::Resource for Touchstone {
             "f" => Ok(f64_array(&self.f())),
             "z0" => Ok(f64_array(self.z0())),
             "nports" => Ok(JsValue::from_f64(self.nports() as f64)),
+            "npoints" => Ok(JsValue::from_f64(f64::from(
+                self.npoints().map_err(|e| js(e.to_string()))?,
+            ))),
             "name" => Ok(JsValue::from_str(self.name())),
             "comments" => Ok(JsValue::from_str(self.comments())),
             "version" => Ok(JsValue::from_str(self.version())),
@@ -151,7 +154,7 @@ impl resources::Resource for Touchstone {
             "data" => {
                 let p = js_ts_kw(args.first().ok_or_else(|| js("parameter required"))?)?;
                 let f = js_ts_kw(args.get(1).ok_or_else(|| js("format required"))?)?;
-                let nf = self.f().len();
+                let nf = self.npoints().map_err(|e| js(e.to_string()))?;
                 let cow = self.data(p, f).map_err(|e| js(e.to_string()))?;
                 // JS has no complex type: every format crosses as flat
                 // interleaved pairs, so the shape always ends in 2.

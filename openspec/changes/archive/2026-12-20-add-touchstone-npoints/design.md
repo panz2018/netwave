@@ -22,15 +22,15 @@
 
 ### D1：core 直接读取轴长度
 
-core 新增 infallible `Touchstone::npoints() -> usize`，转发内部 `Frequency::npoints()`。不新增字段，避免第二个真相源。备选：从 `s` 反推形状，会重复校验逻辑并有零端口风险。
+core 新增 `Touchstone::npoints() -> Result<u32>`，转发内部 `Frequency::npoints()`。不新增字段，避免第二个真相源。备选：从 `s` 反推形状，会重复校验逻辑并有零端口风险。
 
 ### D2：各端只读属性
 
 Python/Node 使用 getter，browser 使用异步 getter；Rust 保留方法形式。备选：统一方法会破坏 Python/Node 现有读访问器风格，统一属性会迁移 `Frequency.npoints()`，超出范围。
 
-### D3：整数边界 checked
+### D3：core 统一 `u32` 和溢出错误
 
-core 返回 `usize`；Python/Node/browser 边界转换为 `u32`，超限报错。私有转换 helper 用合成值测试，不分配超大轴。同步修复 `Frequency.npoints()` 的 `as u32`。
+`Frequency::npoints` 和 `Touchstone::npoints` 都返回 `Result<u32>`，超限返回 core 的频点数溢出错误，与 `Dropped` 分开。私有转换 helper 用合成值测试，不分配超大轴。同步修复 `Frequency.npoints()` 的 `as u32`。
 
 ### D4：测试-only 分配计数
 

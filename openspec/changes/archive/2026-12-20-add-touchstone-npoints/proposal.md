@@ -52,10 +52,10 @@
 ## 已定裁决
 
 - `npoints`：`Touchstone` 新增只读频点数接口，Rust 方法、Python/Node 属性、browser 异步属性。
-- `core`：直接读取内部频率轴长度，不复制、不新增缓存字段。
+- `core`：直接读取内部频率轴长度，不复制、不新增缓存字段；`Frequency` 和 `Touchstone` 的 `npoints` 都返回 `Result<u32>`。
 - `scope`：只新增 `Touchstone.npoints` 并替换隐藏拷贝，不迁移其他接口形态。
 - `drop`：`Touchstone` 释放后访问报错；空轴返回 `0`。
-- `overflow`：Python/Node 边界统一 checked `u32`，超限报错；同步修复 `Frequency.npoints`。
+- `overflow`：core 统一频点数溢出错误，与 `Dropped` 分开；`Frequency` 和 `Touchstone` 都返回 `Result<u32>`，超限报错。
 - `len`：Python `Touchstone` 增加 `len(ts)`，返回频点数。
 - `cross-binding`：四端 dump/compare 增加 `npoints.txt`，精确比较并参加负向验证。
 - `performance`：测试-only 分配计数器证明零分配；大轴基准仅本地补充。

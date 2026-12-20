@@ -65,6 +65,7 @@ TOUCHSTONE_VERBS = {
     "f",
     "z0",
     "nports",
+    "npoints",
     "name",
     "comments",
     "version",

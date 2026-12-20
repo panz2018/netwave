@@ -6,7 +6,7 @@
 
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
-use netwave::frequency::{Frequency, FrequencyUnit, live_count};
+use netwave::frequency::{Frequency, FrequencyUnit, NpointsError, live_count};
 
 /// Serializes the tests in this binary against the global `LIVE` counter.
 fn lock_test() -> MutexGuard<'static, ()> {
@@ -40,7 +40,7 @@ fn manual_drop_frees_idempotently_and_decrements_once() {
     f.drop();
     assert_eq!(
         f.npoints(),
-        Err(netwave::Dropped),
+        Err(NpointsError::Dropped),
         "post-drop access must error, not report 0"
     );
     assert_eq!(live_count(), base, "drop decrements the witness");

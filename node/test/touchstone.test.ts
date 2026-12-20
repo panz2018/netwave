@@ -29,6 +29,7 @@ describe("touchstone node factories", () => {
   it("fromText parses data and metadata", () => {
     const ts = Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
     expect(ts.nports).toBe(1);
+    expect(ts.npoints).toBe(2);
     expect(ts.name).toBe("filter");
     expect(ts.version).toBe("1.0");
     expect(ts.parameter).toBe("S");

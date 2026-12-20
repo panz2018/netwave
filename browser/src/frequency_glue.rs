@@ -54,7 +54,7 @@ impl resources::Resource for Frequency {
             // the contract (no binding re-implements the check).
             "npoints" => self
                 .npoints()
-                .map(|n| JsValue::from_f64(n as u32 as f64))
+                .map(|n| JsValue::from_f64(f64::from(n)))
                 .map_err(|e| js(e.to_string())),
             "f" => self
                 .f()

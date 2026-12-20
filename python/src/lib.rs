@@ -36,6 +36,11 @@ fn ts_err(e: netwave::touchstone::TouchstoneError) -> PyErr {
     PyValueError::new_err(e.to_string())
 }
 
+/// Convert a core point-count error to the Python exception contract.
+fn npoints_err(error: netwave::frequency::NpointsError) -> PyErr {
+    PyValueError::new_err(error.to_string())
+}
+
 /// Read a `TouchstoneParameter` from a string (case-insensitive; the
 /// offending token is quoted in the error).
 fn arg_ts_str<T: FromStr>(s: &str) -> PyResult<T>
@@ -238,16 +243,14 @@ impl Frequency {
             .map_err(|e| PyValueError::new_err(e.to_string()))
     }
 
-    /// Number of frequency points. Raises `ValueError` after `drop()`.
-    fn npoints(&self) -> PyResult<usize> {
-        self.0
-            .npoints()
-            .map_err(|e| PyValueError::new_err(e.to_string()))
+    /// Number of frequency points. Raises `ValueError` after `drop()` or on overflow.
+    fn npoints(&self) -> PyResult<u32> {
+        self.0.npoints().map_err(npoints_err)
     }
 
     /// `len(f)` — the protocol hook delegating one line to `npoints`.
     fn __len__(&self) -> PyResult<usize> {
-        self.npoints()
+        self.npoints().map(|n| n as usize)
     }
 
     /// The cross-end uniform display string (core `Display`, single source).
@@ -403,7 +406,7 @@ impl Touchstone {
     fn s<'py>(slf: PyRef<'py, Self>, py: Python<'py>) -> PyResult<Bound<'py, PyArray3<Complex64>>> {
         let core = slf.core()?;
         let n = core.nports() as usize;
-        let nf = core.f().len();
+        let nf = core.npoints().map_err(npoints_err)? as usize;
         let ptr = core.s().as_ptr();
         let len = core.s().len();
         // Move the pyclass into the container first, then rebuild the
@@ -468,6 +471,17 @@ impl Touchstone {
         Ok(self.core()?.nports())
     }
 
+    /// Number of frequency points. Raises `ValueError` after `drop()` or on overflow.
+    #[getter]
+    fn npoints(&self) -> PyResult<u32> {
+        self.core()?.npoints().map_err(npoints_err)
+    }
+
+    /// `len(ts)` — the protocol hook delegating one line to `npoints`.
+    fn __len__(&self) -> PyResult<usize> {
+        self.npoints().map(|n| n as usize)
+    }
+
     /// File stem without extension.
     #[getter]
     fn name(&self) -> PyResult<String> {
@@ -505,7 +519,7 @@ impl Touchstone {
         let f = arg_ts_str::<TouchstoneFormat>(format)?;
         let core = slf.core()?;
         let n = core.nports() as usize;
-        let nf = core.f().len();
+        let nf = core.npoints().map_err(npoints_err)? as usize;
         if p == TouchstoneParameter::S && f == TouchstoneFormat::RI {
             // Zero-copy: raw parts of the stored body, taken before the
             // pyclass moves into the base object.

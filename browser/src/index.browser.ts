@@ -348,6 +348,11 @@ export class Touchstone {
     return call<number>(this.handle, "nports", []);
   }
 
+  /** Number of frequency points. Rejects after `drop` or on overflow. */
+  get npoints(): Promise<number> {
+    return call<number>(this.handle, "npoints", []);
+  }
+
   /** File stem without extension. */
   name(): Promise<string> {
     return call<string>(this.handle, "name", []);

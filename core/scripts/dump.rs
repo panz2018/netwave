@@ -40,6 +40,10 @@ fn main() -> std::io::Result<()> {
             unsafe { std::slice::from_raw_parts(ts.z0().as_ptr() as *const u8, ts.z0().len() * 8) };
         std::fs::File::create(sample_dir.join("z0.bin"))?.write_all(zbytes)?;
         std::fs::write(sample_dir.join("version.txt"), ts.version())?;
+        std::fs::write(
+            sample_dir.join("npoints.txt"),
+            ts.npoints().unwrap().to_string(),
+        )?;
         // to_file: land the rendered bytes inside sample_dir, re-read by the
         // corrected name (write_path rebuilds the extension from domain+nports).
         let written = sample_dir.join("roundtrip.s2p");

@@ -41,6 +41,10 @@ def test_touchstone_drop_frees_immediately() -> None:
     ts.drop()
     with pytest.raises(ValueError):
         _ = ts.s
+    with pytest.raises(ValueError):
+        _ = ts.npoints
+    with pytest.raises(ValueError):
+        ts.data("S", "RI")
     ts.drop()  # idempotent
 
 

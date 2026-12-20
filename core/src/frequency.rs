@@ -37,6 +37,65 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+/// A frequency point count cannot be represented by the cross-end `u32`
+/// contract. The value is carried verbatim so every binding can quote it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PointCountOverflow {
+    pub value: usize,
+}
+
+impl std::fmt::Display for PointCountOverflow {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "frequency point count {value} exceeds u32",
+            value = self.value
+        )
+    }
+}
+
+impl std::error::Error for PointCountOverflow {}
+
+/// Convert a point count to the fixed-width cross-end representation.
+///
+/// This is the only place where `usize` becomes `u32`; bindings must not
+/// truncate with `as u32`.
+fn point_count_to_u32(value: usize) -> Result<u32, PointCountOverflow> {
+    u32::try_from(value).map_err(|_| PointCountOverflow { value })
+}
+
+/// Errors reading a frequency point count.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum NpointsError {
+    /// The frequency axis has been dropped.
+    Dropped,
+    /// The point count cannot be represented by the cross-end `u32` contract.
+    Overflow(PointCountOverflow),
+}
+
+impl std::fmt::Display for NpointsError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            NpointsError::Dropped => write!(f, "data has been dropped"),
+            NpointsError::Overflow(error) => std::fmt::Display::fmt(error, f),
+        }
+    }
+}
+
+impl std::error::Error for NpointsError {}
+
+impl From<crate::Dropped> for NpointsError {
+    fn from(_: crate::Dropped) -> Self {
+        NpointsError::Dropped
+    }
+}
+
+impl From<PointCountOverflow> for NpointsError {
+    fn from(error: PointCountOverflow) -> Self {
+        NpointsError::Overflow(error)
+    }
+}
+
 impl FromStr for FrequencyUnit {
     type Err = Error;
 
@@ -289,11 +348,11 @@ impl Frequency {
     /// access contract lives here in core, single-source, so no binding
     /// re-implements the check (node once returned 0 because the check
     /// existed only in the JS layer).
-    pub fn npoints(&self) -> Result<usize, crate::Dropped> {
+    pub fn npoints(&self) -> Result<u32, crate::frequency::NpointsError> {
         if self.dropped {
-            return Err(crate::Dropped);
+            return Err(crate::frequency::NpointsError::Dropped);
         }
-        Ok(self.f_hz.len())
+        point_count_to_u32(self.f_hz.len()).map_err(NpointsError::Overflow)
     }
 
     /// The frequency axis in hertz, as a fresh `Vec<f64>` COPY.
@@ -451,5 +510,27 @@ impl std::fmt::Display for Frequency {
 impl std::fmt::Debug for Frequency {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         std::fmt::Display::fmt(self, f)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PointCountOverflow, point_count_to_u32};
+
+    #[test]
+    fn point_count_conversion_is_checked() {
+        assert_eq!(point_count_to_u32(0).unwrap(), 0);
+        assert_eq!(point_count_to_u32(u32::MAX as usize).unwrap(), u32::MAX);
+
+        #[cfg(target_pointer_width = "64")]
+        {
+            let value = u32::MAX as usize + 1;
+            let overflow = PointCountOverflow { value };
+            assert_eq!(point_count_to_u32(value), Err(overflow.clone()));
+            assert_eq!(
+                overflow.to_string(),
+                format!("frequency point count {value} exceeds u32")
+            );
+        }
     }
 }

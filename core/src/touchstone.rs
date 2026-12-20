@@ -854,6 +854,15 @@ impl Touchstone {
         self.frequency.f().expect("live object")
     }
 
+    /// Number of frequency points, read directly from the owned axis.
+    ///
+    /// The axis is owned by this object and cannot be dropped independently,
+    /// so this accessor only reports a point-count overflow and does not copy
+    /// the axis.
+    pub fn npoints(&self) -> Result<u32, crate::frequency::NpointsError> {
+        self.frequency.npoints()
+    }
+
     /// The interleaved S data (the stored master copy, borrowed).
     pub fn s(&self) -> &[f64] {
         &self.s
@@ -910,8 +919,11 @@ impl Touchstone {
         comments: &str,
     ) -> Result<Self, TouchstoneError> {
         // nports is inferred from the data shape (npoints known from the
-        // axis); z0 must then be scalar or match it.
-        let npoints = frequency.npoints().expect("live frequency");
+        // axis); z0 must then be scalar or match it. The public count is
+        // u32, while shape arithmetic uses usize; this conversion is checked
+        // and cannot truncate on the supported 32-bit and 64-bit targets.
+        let npoints = usize::try_from(frequency.npoints().expect("live frequency"))
+            .expect("u32 fits usize on supported targets");
         if npoints == 0 && data.is_empty() {
             // Empty axis + empty data: an empty object. Nothing else
             // carries the port count, so nports comes from the z0 shape;

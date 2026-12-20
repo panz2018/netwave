@@ -52,6 +52,7 @@ window.__ts = async (name) => {
     s: Array.from(await ts.s),
     z0: Array.from(await ts.z0),
     version: await ts.version(),
+    npoints: await ts.npoints,
     toFile: Array.from(toFile),
   };
 };
@@ -103,12 +104,13 @@ try {
   // Touchstone samples: s/z0/version/to_file per sample (names match the node end).
   for (const c of ["s1p", "s2p", "s4p"]) {
     const sample = `dut.${c}`;
-    const { s, z0, version, toFile } = await page.evaluate((n) => window.__ts(n), sample);
+    const { s, z0, version, npoints, toFile } = await page.evaluate((n) => window.__ts(n), sample);
     const dir = join(out, "browser", sample.replace(/ /g, "_"));
     mkdirSync(dir, { recursive: true });
     writeF64(join(dir, "s.bin"), s);
     writeF64(join(dir, "z0.bin"), z0);
     writeFileSync(join(dir, "version.txt"), version);
+    writeFileSync(join(dir, "npoints.txt"), String(npoints));
     // to_file: the rendered bytes land verbatim for the comparator.
     writeFileSync(join(dir, "to_file.bin"), Buffer.from(Uint8Array.from(toFile)));
   }

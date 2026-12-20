@@ -30,6 +30,8 @@ Z2P = """# GHZ Z MA R 50 45
 def test_from_text_metadata_and_data() -> None:
     ts = netwave.Touchstone.from_text(S1P, 1, "/tmp/dir/filter.s1p")
     assert ts.nports == 1
+    assert ts.npoints == 2
+    assert len(ts) == 2
     assert ts.name == "filter"
     assert ts.version == "1.0"
     assert ts.parameter == "S"
@@ -426,6 +428,8 @@ def test_drop_is_idempotent_and_post_drop_raises() -> None:
         _ = ts.nports
     with pytest.raises(ValueError, match="dropped"):
         _ = ts.s
+    with pytest.raises(ValueError, match="dropped"):
+        ts.data("S", "RI")
     ts.drop()  # idempotent
 
 

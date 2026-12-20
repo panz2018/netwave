@@ -28,6 +28,11 @@ pub fn live_count() -> u32 {
     netwave::frequency::live_count()
 }
 
+/// Convert a core point-count error to the Node exception contract.
+fn npoints_err(error: netwave::frequency::NpointsError) -> Error {
+    Error::from_reason(error.to_string())
+}
+
 /// Resolve a `FrequencyUnit` from a numeric enum member OR a string (the
 /// union lives here in the binding). The numeric arm is
 /// the JS enum value (ordinal); the string arm goes through core `FromStr`
@@ -151,10 +156,7 @@ impl Frequency {
     /// (wasm/Python expose a plain number).
     #[napi]
     pub fn npoints(&self) -> Result<u32> {
-        self.0
-            .npoints()
-            .map(|n| n as u32)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        self.0.npoints().map_err(npoints_err)
     }
 
     /// Deterministic early release (no GC needed). The unified cross-end
@@ -381,6 +383,12 @@ impl Touchstone {
         Ok(self.core()?.nports())
     }
 
+    /// Number of frequency points. Throws after `drop` or on overflow.
+    #[napi(getter)]
+    pub fn npoints(&self) -> Result<u32> {
+        self.core()?.npoints().map_err(npoints_err)
+    }
+
     /// File stem without extension.
     #[napi(getter)]
     pub fn name(&self) -> Result<String> {
@@ -415,7 +423,7 @@ impl Touchstone {
         let f = resolve_ts_kw(&format)?;
         let core = self.core()?;
         let n = core.nports() as usize;
-        let nf = core.f().len();
+        let nf = core.npoints().map_err(npoints_err)? as usize;
         let cow = core
             .data(p, f)
             .map_err(|e| Error::from_reason(e.to_string()))?;

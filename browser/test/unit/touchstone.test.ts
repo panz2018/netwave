@@ -28,6 +28,7 @@ describe("browser touchstone factories", () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
     expect(await ts.nports()).toBe(1);
+    expect(await ts.npoints).toBe(2);
     expect(await ts.name()).toBe("filter");
     expect(await ts.version()).toBe("1.0");
     expect(await ts.parameter()).toBe("S");
@@ -36,6 +37,7 @@ describe("browser touchstone factories", () => {
     expect(Array.from(await ts.z0)).toEqual([50.0]);
     expect(Array.from(await ts.s)).toEqual([1.0, 0.1, 0.9, -0.2]);
     await ts.drop();
+    await expect(ts.npoints).rejects.toThrow(/dropped/);
   });
 
   it("fromText infers nports from the path grammar", async () => {
