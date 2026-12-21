@@ -80,6 +80,25 @@ const readWasmBytes = async (): Promise<Uint8Array> => {
 
 const ready = initWasm();
 
+// The transfer list for a SUCCESS reply: the result's own buffer, moved
+// zero-copy instead of structured-cloned. Shape-based only — no verb names
+// (the fixed-template invariant holds). Core's output arms always build
+// fresh JS-side buffers, so a result never points at the wasm linear memory
+// — and the platform makes that mistake impossible: transferring a
+// Memory-backed ArrayBuffer throws DataCloneError. Non-buffer results
+// (numbers, strings, string lists, null) carry no buffer and transfer
+// nothing. Error replies never reach here: a failed call may hold partial
+// state, and the error text must stay verbatim.
+const transferFor = (result: unknown): ArrayBuffer[] => {
+  if (ArrayBuffer.isView(result)) return [result.buffer as ArrayBuffer];
+  if (result && typeof result === "object") {
+    const record = result as { values?: unknown; bytes?: unknown };
+    if (ArrayBuffer.isView(record.values)) return [record.values.buffer as ArrayBuffer];
+    if (ArrayBuffer.isView(record.bytes)) return [record.bytes.buffer as ArrayBuffer];
+  }
+  return [];
+};
+
 // The DOM lib types `self` as `Window` (postMessage requires targetOrigin);
 // this module only ever runs inside a Worker, so pin the scope type.
 interface WorkerScope {
@@ -135,7 +154,7 @@ workerScope.onmessage = async ({ data }: MessageEvent<WorkerRequest | ControlReq
     // inside the worker). Awaiting a non-Promise is a
     // no-op, so the template stays verb-count-independent.
     const result = await call(request.handle, request.method, request.args);
-    workerScope.postMessage({ id: request.id, result });
+    workerScope.postMessage({ id: request.id, result }, transferFor(result));
   } catch (err) {
     workerScope.postMessage({ id: request.id, error: String(err) });
   }

@@ -3,15 +3,23 @@
  * transfer) and in a real browser (native Worker) via the shared harness.
  *
  * Spec scenarios covered: fromData detaches the caller buffer (single
- * ownership); drop invalidates the handle; shells hold only a numeric
- * handle and every read is a worker roundtrip; multiple imports + shells
- * share ONE worker (singleton); the handle table lives in core, not JS. */
+ * ownership); success replies transfer the result buffer (the worker-side
+ * original ends detached); drop invalidates the handle; shells hold only a
+ * numeric handle and every read is a worker roundtrip; multiple imports +
+ * shells share ONE worker (singleton); the handle table lives in core, not JS. */
 import { beforeAll, describe, expect, it } from "vitest";
 // The worker source as a raw string (vite `?raw`): readable in BOTH realms
 // (Node vitest and real-browser vitest), unlike node:fs which is absent in a
 // browser. Used by the verb-count-zero-change sentinel below.
 import workerSource from "../../src/netwave.worker.ts?raw";
+import type { WorkerResponse } from "../../src/types.ts";
 import { type Harness, installResidentWorkerHarness } from "./harness.ts";
+
+// The transfer LIST a worker reply carried is observable only under the Node
+// harness (the real browser gives the main thread no hook into the worker's
+// own postMessage); the real-browser proof lives in test/e2e/browser-resident
+// .test.ts, where a wrong transfer list breaks the next call instead.
+const nodeRealm = typeof (globalThis as { window?: unknown }).window === "undefined";
 
 let h: Harness;
 
@@ -190,5 +198,141 @@ describe("resident worker contract", () => {
     for (const verb of ["fromData", "fromF", "npoints", "frequencyUnits", "liveCount"]) {
       expect(workerSource).not.toContain(verb);
     }
+  });
+});
+
+/** The newest observed worker reply matching `pred`. */
+const lastReply = (pred: (msg: WorkerResponse) => boolean) => {
+  for (let i = h.posted.length - 1; i >= 0; i--) {
+    if (pred(h.posted[i].msg)) return h.posted[i];
+  }
+  throw new Error("no matching worker reply observed");
+};
+
+describe("worker reply transfer", () => {
+  it.skipIf(!nodeRealm)(
+    "success replies transfer exactly the result buffer; the worker-side original is detached",
+    async () => {
+      const m = await shell();
+      const f = await m.Frequency.fromF(new Float64Array([1.0, 2.0]), m.FrequencyUnit.GHz);
+      const ts = await m.Touchstone.fromData(
+        f,
+        new Float64Array([0.5, 0.25, 0.1, -0.1]),
+        [50.0],
+        "S",
+      );
+      // Float64Array result (`s`): transferred, worker side detached.
+      const s = await ts.s;
+      const sReply = lastReply((r) => r.result instanceof Float64Array);
+      expect(sReply.transfer).toHaveLength(1);
+      expect(sReply.transfer?.[0]?.byteLength).toBe(0);
+      expect(Array.from(sReply.msg.result as unknown as Float64Array)).toEqual([
+        0.5, 0.25, 0.1, -0.1,
+      ]);
+      expect(Array.from(s)).toEqual([0.5, 0.25, 0.1, -0.1]);
+      // { values, shape } result (`data`).
+      const d = await ts.data("S", "RI");
+      const dataReply = lastReply(
+        (r) =>
+          typeof r.result === "object" && r.result !== null && "values" in (r.result as object),
+      );
+      expect(dataReply.transfer).toHaveLength(1);
+      expect(dataReply.transfer?.[0]?.byteLength).toBe(0);
+      expect(
+        Array.from((dataReply.msg.result as unknown as { values: Float64Array }).values),
+      ).toEqual([0.5, 0.25, 0.1, -0.1]);
+      expect(Array.from(d.values)).toEqual([0.5, 0.25, 0.1, -0.1]);
+      // Uint8Array result (`toBytes`).
+      const b = await ts.toBytes("S", "RI");
+      const bytesReply = lastReply((r) => r.result instanceof Uint8Array);
+      expect(bytesReply.transfer).toHaveLength(1);
+      expect(bytesReply.transfer?.[0]?.byteLength).toBe(0);
+      expect(Array.from(bytesReply.msg.result as unknown as Uint8Array)).toEqual(Array.from(b));
+      // { filename, bytes } result (`toFile`).
+      const file = await ts.toFile("out.s1p", "S", "RI");
+      const fileReply = lastReply(
+        (r) => typeof r.result === "object" && r.result !== null && "bytes" in (r.result as object),
+      );
+      expect(fileReply.transfer).toHaveLength(1);
+      expect(fileReply.transfer?.[0]?.byteLength).toBe(0);
+      expect(file.name).toBe("out.s1p");
+      // Non-buffer results transfer nothing: numbers, string[], null (drop).
+      const n = await ts.nports();
+      const numReply = lastReply((r) => r.result === n);
+      expect(numReply.transfer).toHaveLength(0);
+      const units = await m.frequencyUnits();
+      const unitsReply = lastReply((r) => Array.isArray(r.result));
+      expect(unitsReply.transfer).toHaveLength(0);
+      expect(units.length).toBeGreaterThan(0);
+      await ts.drop();
+      const dropReply = lastReply((r) => r.result === null);
+      expect(dropReply.transfer).toHaveLength(0);
+      await f.drop();
+    },
+  );
+
+  it.skipIf(!nodeRealm)(
+    "error replies carry no transfer and keep the error text verbatim",
+    async () => {
+      await shell();
+      const live = await makeTs();
+      const w = h.singleton();
+      if (!w) throw new Error("shell did not register the singleton worker");
+      const before = h.posted.length;
+      await new Promise<void>((resolve) => {
+        const stop = h.onReply((res) => {
+          if (res.error?.includes("unknown method")) {
+            stop();
+            resolve();
+          }
+        });
+        w.postMessage({ id: 999_997, handle: live.handle, method: "nope", args: [] });
+      });
+      const errReply = lastReply((r) => r.error !== undefined);
+      expect(h.posted.length).toBeGreaterThan(before);
+      expect(errReply.transfer).toBeUndefined();
+      expect(errReply.msg.error).toContain("unknown method");
+      await live.drop();
+    },
+  );
+
+  // Realm-shared: correctness and lifecycle around transferred results.
+  it("repeated reads each arrive on a fresh buffer with identical values", async () => {
+    const ts = await makeTs();
+    const a = await ts.s;
+    const b = await ts.s;
+    expect(Array.from(b)).toEqual(Array.from(a));
+    // Each read allocates its own result buffer — a transferred one is gone.
+    expect(a.buffer).not.toBe(b.buffer);
+    await ts.drop();
+  });
+
+  it("multiple results in flight all arrive correct and independent", async () => {
+    const ts = await makeTs();
+    const [s1, s2, z] = await Promise.all([ts.s, ts.s, ts.z]);
+    expect(Array.from(s1)).toEqual([0.5, 0.25]);
+    expect(Array.from(s2)).toEqual([0.5, 0.25]);
+    expect(z[0]).toBeCloseTo(110.0, 6);
+    expect(z[1]).toBeCloseTo(80.0, 6);
+    expect(s1.buffer).not.toBe(s2.buffer);
+    await ts.drop();
+  });
+
+  it("a transferred result stays readable after drop; later reads reject", async () => {
+    const ts = await makeTs();
+    const s = await ts.s;
+    const handle = ts.handle;
+    await ts.drop();
+    // The transferred buffer outlives the handle.
+    expect(Array.from(s)).toEqual([0.5, 0.25]);
+    await expect(ts.s).rejects.toThrow(new RegExp(String(handle)));
+  });
+
+  it("toFile content equals toBytes byte-for-byte (no shell-side copy lost)", async () => {
+    const ts = await makeTs();
+    const bytes = await ts.toBytes("S", "RI");
+    const file = await ts.toFile("out.s1p", "S", "RI");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+    await ts.drop();
   });
 });

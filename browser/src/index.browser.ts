@@ -123,7 +123,7 @@ export class Frequency {
   }
 
   /** The frequency axis in hertz — a COPY built inside the worker and
-   * structured-cloned back (the main thread never runs
+   * transferred back (the main thread never runs
    * wasm; the copy crosses the realm boundary). */
   get f(): Promise<Float64Array> {
     return call<Float64Array>(this.handle, "f", []);
@@ -308,7 +308,7 @@ export class Touchstone {
     registry.register(this, handle, this);
   }
 
-  /** The stored S master data (flat interleaved re/im), cloned back. */
+  /** The stored S master data (flat interleaved re/im), transferred back. */
   get s(): Promise<Float64Array> {
     return call<Float64Array>(this.handle, "s", []);
   }
@@ -388,7 +388,8 @@ export class Touchstone {
    * UTF-8, so latin-1 lives in Rust). `encoding` whitelists `"UTF-8"` and
    * `"ISO-8859-1"` (same aliases as `fromBytes`); default UTF-8. Chars
    * beyond U+00FF reject under latin-1 instead of truncating. The bytes
-   * come back as a fresh `Uint8Array` (output direction never transfers). */
+   * come back as a fresh `Uint8Array` whose buffer is transferred (moved,
+   * not copied). */
   toBytes(parameter: string, format: string, encoding?: string): Promise<Uint8Array> {
     return call<Uint8Array>(this.handle, "toBytes", [parameter, format, encoding ?? null]);
   }
@@ -396,7 +397,9 @@ export class Touchstone {
   /** Render and encode in core, hand back a `File` (shell-only platform
    * glue). Core encodes the bytes (`to_bytes`, default UTF-8) and corrects
    * the filename (`write_path`); the shell wraps them into a `File` — download
-   * / clipboard / save-as are the caller's decision. */
+   * / clipboard / save-as are the caller's decision. The bytes arrive
+   * transferred (no clone); the `File` constructor copies internally, so the
+   * shell adds no extra copy. */
   async toFile(
     path: string | undefined,
     parameter: string,
@@ -408,8 +411,7 @@ export class Touchstone {
       "toFile",
       [parameter, format, path ?? null, encoding ?? null],
     );
-    const copy = bytes.slice();
-    return new File([copy.buffer as ArrayBuffer], filename);
+    return new File([bytes.buffer as ArrayBuffer], filename);
   }
 
   /** Path/URL → filename with extension (worker `"touchstone"` namespace). */

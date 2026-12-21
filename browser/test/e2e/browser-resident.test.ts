@@ -63,4 +63,29 @@ describe("real browser: main thread has no wasm (LL-030)", () => {
     expect(z[1]).toBeCloseTo(80.0, 6);
     await ts.drop();
   });
+
+  it("reply transfer: every result shape crosses the real boundary correct", async () => {
+    // A wrong transfer list throws DataCloneError inside the worker and the
+    // reply never arrives; correct results across all shapes prove the real
+    // platform accepted every transfer list.
+    const m = await import("../../src/index.browser.ts");
+    const f = await m.Frequency.fromF(new Float64Array([1.0]), m.FrequencyUnit.GHz);
+    const ts = await m.Touchstone.fromData(f, new Float64Array([0.5, 0.25]), [50.0], "S");
+    expect(Array.from(await ts.s)).toEqual([0.5, 0.25]);
+    const d = await ts.data("S", "RI");
+    expect(Array.from(d.values)).toEqual([0.5, 0.25]);
+    expect(d.shape).toEqual([1, 1, 1, 2]);
+    // Uint8Array result and { filename, bytes } result agree byte-for-byte.
+    const bytes = await ts.toBytes("S", "RI");
+    const file = await ts.toFile("out.s1p", "S", "RI");
+    expect(new Uint8Array(await file.arrayBuffer())).toEqual(bytes);
+    // Non-buffer results still flow after buffer replies moved.
+    expect(await ts.nports()).toBe(1);
+    expect(typeof (await ts.name())).toBe("string");
+    // Repeated reads each rebuild a fresh transferred buffer.
+    const again = await ts.s;
+    expect(Array.from(again)).toEqual([0.5, 0.25]);
+    await ts.drop();
+    await f.drop();
+  });
 });

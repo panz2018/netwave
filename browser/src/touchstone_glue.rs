@@ -177,8 +177,8 @@ impl resources::Resource for Touchstone {
                     .map_err(|e| js(e.to_string()))
             }
             // Byte-boundary output: encode in core (JS TextEncoder only
-            // speaks UTF-8) and hand the bytes back as a Uint8Array
-            // (structured clone; output direction never transfers).
+            // speaks UTF-8) and hand the bytes back as a Uint8Array (the
+            // worker transfers the fresh buffer — moved, not cloned).
             "toBytes" => {
                 let p = js_ts_kw(args.first().ok_or_else(|| js("parameter required"))?)?;
                 let f = js_ts_kw(args.get(1).ok_or_else(|| js("format required"))?)?;
