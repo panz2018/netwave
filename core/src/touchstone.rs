@@ -214,6 +214,32 @@ pub enum TouchstoneError {
     /// explicit nports was supplied.
     #[error("filename {filename:?} has no .[szygh]Np extension: pass nports explicitly")]
     NportsNoMatch { filename: String },
+    /// The extension grammar matched but the declared port count is illegal
+    /// (a network has at least one port).
+    #[error(
+        "invalid port count {nports} in {filename:?}: Touchstone files declare at least one port"
+    )]
+    NportsInvalid {
+        /// Empty for an explicit argument.
+        filename: String,
+        nports: usize,
+    },
+    /// Grammatical count whose stride `1 + 2×nports²` overflows `usize`.
+    #[error("invalid nports {value} (from {filename:?}): 1 + 2×nports² overflows")]
+    NportsTooLarge {
+        /// Empty for an explicit argument.
+        filename: String,
+        /// Verbatim as written (it may exceed `usize`).
+        value: String,
+    },
+    /// [`Touchstone::set_port_z0`] got a port index outside `0..nports`.
+    #[error("port index {index} out of range: nports is {nports}")]
+    PortIndexOutOfRange { index: usize, nports: usize },
+    /// A reference impedance is NaN or infinite.
+    #[error(
+        "z0 value at index {index} is not finite: reference impedances are finite real numbers"
+    )]
+    Z0NotFinite { index: usize },
     /// The file has no `#` option line. The spec requires one ("each
     /// Touchstone data file shall contain an option line"); individual
     /// keywords inside it may be omitted (spec defaults GHz / S / MA /
@@ -255,17 +281,15 @@ pub struct Touchstone {
     /// and every other holder). `s_mut` writes in place while this is the
     /// unique owner; shared views write through their own pointer instead.
     s: Arc<Vec<f64>>,
-    /// Per-port real reference impedance (spec forbids complex).
-    z0: Vec<f64>,
-    /// Port count (redundant with z0 length; hot-path convenience).
+    /// Reference impedance: scalar (shared) or per-port (spec forbids
+    /// complex); the variant alone determines [`Touchstone::version`].
+    z0: Z0,
+    /// Port count (the stride guard keeps `2×nports²` representable).
     nports: u32,
     /// File stem without extension (empty when unnamed).
     name: String,
     /// Merged `!` comment text.
     comments: String,
-    /// `"1.0"` / `"1.1"` — recorded from the file at parse time (R shape),
-    /// derived from z0 values only for pure-data construction.
-    version: String,
     /// Original parameter domain of the data (metadata; storage is S).
     parameter: TouchstoneParameter,
 }
@@ -275,12 +299,83 @@ struct OptionLine {
     unit: crate::frequency::FrequencyUnit,
     parameter: TouchstoneParameter,
     format: TouchstoneFormat,
-    /// Reference impedances as written: 1 token (v1.0 scalar) or `nports`
-    /// tokens (v1.1 per-port). The SHAPE records the version.
+    /// Reference impedances as written: 1 token (scalar) or `nports` tokens
+    /// (per-port); folding happens at construction.
     r: Vec<f64>,
 }
 
+/// Reference impedance storage: `Scalar` is one shared R (version `"1.0"`),
+/// `Ports` is per-port R with a differing value (version `"1.1"`).
+/// All-equal input folds into `Scalar` at construction.
+#[derive(Debug, Clone)]
+enum Z0 {
+    Scalar(f64),
+    Ports(Vec<f64>),
+}
+
+impl Z0 {
+    /// The single construction point: len 1 (shared) or len `nports`, else
+    /// `Z0Shape`. All-equal lists fold to `Scalar`.
+    fn from_values(values: &[f64], nports: usize) -> Result<Self, TouchstoneError> {
+        if values.is_empty() || (values.len() != 1 && values.len() != nports) {
+            return Err(TouchstoneError::Z0Shape {
+                len: values.len(),
+                nports,
+            });
+        }
+        if values.len() == 1 {
+            return Ok(Self::Scalar(values[0]));
+        }
+        if values.windows(2).all(|w| w[0] == w[1]) {
+            Ok(Self::Scalar(values[0]))
+        } else {
+            Ok(Self::Ports(values.to_vec()))
+        }
+    }
+
+    fn get(&self, i: usize) -> f64 {
+        match self {
+            Self::Scalar(v) => *v,
+            Self::Ports(v) => v[i],
+        }
+    }
+
+    fn to_vec(&self, nports: usize) -> Vec<f64> {
+        match self {
+            Self::Scalar(v) => vec![*v; nports],
+            Self::Ports(v) => v.clone(),
+        }
+    }
+
+    fn cow(&self, nports: usize) -> std::borrow::Cow<'_, [f64]> {
+        match self {
+            Self::Ports(v) => std::borrow::Cow::Borrowed(v),
+            Self::Scalar(v) => std::borrow::Cow::Owned(vec![*v; nports]),
+        }
+    }
+
+    fn version(&self) -> &'static str {
+        match self {
+            Self::Scalar(_) => "1.0",
+            Self::Ports(_) => "1.1",
+        }
+    }
+}
+
 impl Touchstone {
+    /// Stride arithmetic shared by every `2×nports²` site: returns
+    /// `(stride, block)` or `NportsTooLarge` on `usize` overflow.
+    fn stride_block(nports: usize, filename: &str) -> Result<(usize, usize), TouchstoneError> {
+        let block = nports
+            .checked_mul(nports)
+            .and_then(|sq| sq.checked_mul(2))
+            .and_then(|block| block.checked_add(1).map(|stride| (stride, block)))
+            .ok_or_else(|| TouchstoneError::NportsTooLarge {
+                filename: filename.to_owned(),
+                value: nports.to_string(),
+            })?;
+        Ok(block)
+    }
     /// Parse Touchstone text. `nports` is the explicit port count; when
     /// absent it is inferred from the `path` filename grammar (the name
     /// pipeline). `path`'s directory part is ignored; its stem becomes
@@ -322,22 +417,25 @@ impl Touchstone {
         // keywords INSIDE it fall back to spec defaults; a missing line is
         // a malformed file and errors.
         let option = option.ok_or(TouchstoneError::MissingOptionLine)?;
-        let nports = match nports {
-            Some(n) => n,
+        // No value cap: the stride divisibility check self-limits with data.
+        let (nports, source) = match nports {
+            Some(n) => (n, String::new()),
             None => {
                 let filename = path.map(Self::filename_from_path).unwrap_or_default();
-                Self::nports_from_filename(&filename)?
+                let n = Self::nports_from_filename(&filename)?;
+                (n, filename)
             }
         };
-        if option.r.len() != 1 && option.r.len() != nports {
-            return Err(TouchstoneError::Z0Shape {
-                len: option.r.len(),
-                nports,
+        if nports == 0 {
+            return Err(TouchstoneError::NportsInvalid {
+                filename: source,
+                nports: 0,
             });
         }
-        // v1.0 = scalar R, v1.1 = per-port R (shape, not values).
-        let version = if option.r.len() == 1 { "1.0" } else { "1.1" }.to_owned();
-        let stride = 1 + 2 * nports * nports;
+        let (stride, block) = Self::stride_block(nports, &source)?;
+        // Lossless: `stride_block` bounds n below u32::MAX.
+        let nports = nports as u32;
+        let z0 = Z0::from_values(&option.r, nports as usize)?;
         if !tokens.len().is_multiple_of(stride) {
             return Err(TouchstoneError::StrideDivisibility {
                 len: tokens.len(),
@@ -346,25 +444,19 @@ impl Touchstone {
         }
         let mut f_raw: Vec<f64> = Vec::with_capacity(tokens.len() / stride);
         let mut s: Vec<f64> = Vec::with_capacity(tokens.len() - tokens.len() / stride);
-        for block in tokens.chunks(stride) {
-            let (freq, block_s) = Self::parse_data_line(block, option.format, nports);
+        for chunk in tokens.chunks(stride) {
+            let (freq, block_s) = Self::parse_data_line(chunk, option.format, block);
             f_raw.push(freq);
             s.extend_from_slice(&block_s);
         }
-        Self::sort_and_check_f(&mut f_raw, &mut s, nports)?;
-        // Storage holds S only: non-S domains convert at ingestion.
-        let z0 = if option.r.len() == 1 {
-            vec![option.r[0]; nports]
-        } else {
-            option.r.clone()
-        };
+        Self::sort_and_check_f(&mut f_raw, &mut s, block)?;
         // S is the stored domain: the parsed buffer is kept as-is (no
         // copy — the hot ingestion path); every other domain converts
         // through the shared helper.
         let s = if option.parameter == TouchstoneParameter::S {
             s
         } else {
-            Self::convert_to_s(&s, option.parameter, nports, &z0)?
+            Self::convert_to_s(&s, option.parameter, nports as usize, &z0)?
         };
         let name = path
             .map(|p| Self::name_from_filename(&Self::filename_from_path(p)))
@@ -375,10 +467,9 @@ impl Touchstone {
             frequency: crate::frequency::Frequency::from_f(f_raw, option.unit),
             s: Arc::new(s),
             z0,
-            nports: nports as u32,
+            nports,
             name,
             comments: comments.join("\n"),
-            version,
             parameter: option.parameter,
         })
     }
@@ -570,7 +661,12 @@ impl Touchstone {
     /// frequency first) into interleaved re/im pairs. A Touchstone data row
     /// is a formatting unit, not a semantic one — the block may have come
     /// from several physical lines.
-    fn parse_data_line(block: &[f64], format: TouchstoneFormat, nports: usize) -> (f64, Vec<f64>) {
+    /// `value_tokens` is the block's S value count (`2×nports²`).
+    fn parse_data_line(
+        block: &[f64],
+        format: TouchstoneFormat,
+        value_tokens: usize,
+    ) -> (f64, Vec<f64>) {
         let freq = block[0];
         let pairs = &block[1..];
         let mut s = Vec::with_capacity(pairs.len());
@@ -586,11 +682,11 @@ impl Touchstone {
             s.push(c.re);
             s.push(c.im);
         }
-        debug_assert_eq!(s.len(), 2 * nports * nports);
+        debug_assert_eq!(s.len(), value_tokens);
         // Touchstone v1.x 2-port files use N11, N21, N12, N22 column
         // order; swap off-diagonals so internal storage is always
         // row-major (N11, N12, N21, N22) regardless of port count.
-        if nports == 2 {
+        if value_tokens == 8 {
             s.swap(2, 4);
             s.swap(3, 5);
         }
@@ -603,12 +699,12 @@ impl Touchstone {
     /// Frequency boundaries are set by the stride, never by the frequency
     /// order — so rejecting noise (stride divisibility) and accepting
     /// shuffled data (sorting) never conflict.
+    /// `block` is the per-frequency S value count (`2×nports²`).
     fn sort_and_check_f(
         f_hz: &mut [f64],
         s: &mut Vec<f64>,
-        nports: usize,
+        block: usize,
     ) -> Result<(), TouchstoneError> {
-        let block = 2 * nports * nports;
         let n = f_hz.len();
         // Detect duplicates before reordering (report the offending value).
         let mut seen: Vec<(f64, usize)> = f_hz
@@ -650,7 +746,7 @@ impl Touchstone {
         data: &[f64],
         parameter: TouchstoneParameter,
         nports: usize,
-        z0: &[f64],
+        z0: &Z0,
     ) -> Result<Vec<f64>, TouchstoneError> {
         if parameter.requires_two_ports() && nports != 2 {
             return Err(TouchstoneError::DomainPortCount {
@@ -658,7 +754,7 @@ impl Touchstone {
                 nports,
             });
         }
-        let block = 2 * nports * nports;
+        let (_, block) = Self::stride_block(nports, "")?;
         let mut out = Vec::with_capacity(data.len());
         for freq_data in data.chunks(block) {
             let m = Self::matrix_from_interleaved(freq_data, nports);
@@ -673,10 +769,10 @@ impl Touchstone {
                         domain: parameter.as_ref().to_owned(),
                     });
                 }
-                TouchstoneParameter::Z => Self::z_to_s(&m, z0),
-                TouchstoneParameter::Y => Self::y_to_s(&m, z0),
-                TouchstoneParameter::H => Self::z_to_s(&Self::h_to_z(&m), z0),
-                TouchstoneParameter::G => Self::y_to_s(&Self::g_to_y(&m), z0),
+                TouchstoneParameter::Z => Self::z_to_s(&m, z0, nports),
+                TouchstoneParameter::Y => Self::y_to_s(&m, z0, nports),
+                TouchstoneParameter::H => Self::z_to_s(&Self::h_to_z(&m), z0, nports),
+                TouchstoneParameter::G => Self::y_to_s(&Self::g_to_y(&m), z0, nports),
             };
             Self::push_interleaved(&s_matrix, &mut out);
         }
@@ -729,15 +825,14 @@ impl Touchstone {
     }
 
     /// Z → S with real per-port z0: `S = √Z0⁻¹ (Z − Z0)(Z + Z0)⁻¹ √Z0`.
-    fn z_to_s(z: &[Complex64], z0: &[f64]) -> Vec<Complex64> {
-        let n = z0.len();
+    fn z_to_s(z: &[Complex64], z0: &Z0, n: usize) -> Vec<Complex64> {
         let mut a = z.to_vec();
         let mut b = z.to_vec();
         for i in 0..n {
             for j in 0..n {
                 if i == j {
-                    a[i * n + j] -= Complex64::new(z0[i], 0.0);
-                    b[i * n + j] += Complex64::new(z0[i], 0.0);
+                    a[i * n + j] -= Complex64::new(z0.get(i), 0.0);
+                    b[i * n + j] += Complex64::new(z0.get(i), 0.0);
                 }
             }
         }
@@ -746,20 +841,19 @@ impl Touchstone {
         let mut s = m;
         for i in 0..n {
             for j in 0..n {
-                s[i * n + j] *= z0[j].sqrt() / z0[i].sqrt();
+                s[i * n + j] *= z0.get(j).sqrt() / z0.get(i).sqrt();
             }
         }
         s
     }
 
     /// Y → S with real per-port z0: `S = √Z0⁻¹ (I − Z0·Y)(I + Z0·Y)⁻¹ √Z0`.
-    fn y_to_s(y: &[Complex64], z0: &[f64]) -> Vec<Complex64> {
-        let n = z0.len();
+    fn y_to_s(y: &[Complex64], z0: &Z0, n: usize) -> Vec<Complex64> {
         let mut a = Vec::with_capacity(n * n);
         let mut b = Vec::with_capacity(n * n);
         for i in 0..n {
             for j in 0..n {
-                let zy = Complex64::new(z0[i], 0.0) * y[i * n + j];
+                let zy = Complex64::new(z0.get(i), 0.0) * y[i * n + j];
                 let id = if i == j {
                     Complex64::new(1.0, 0.0)
                 } else {
@@ -774,7 +868,7 @@ impl Touchstone {
         let mut s = m;
         for i in 0..n {
             for j in 0..n {
-                s[i * n + j] *= z0[j].sqrt() / z0[i].sqrt();
+                s[i * n + j] *= z0.get(j).sqrt() / z0.get(i).sqrt();
             }
         }
         s
@@ -943,20 +1037,15 @@ impl Touchstone {
                     nports,
                 });
             }
-            let version = if z0.windows(2).all(|w| w[0] == w[1]) {
-                "1.0".to_owned()
-            } else {
-                "1.1".to_owned()
-            };
+            let z0 = Z0::from_values(z0, nports)?;
             let unit = frequency.unit().expect("live frequency");
             return Ok(Self {
                 frequency: crate::frequency::Frequency::from_f(vec![], unit),
                 s: Arc::new(Vec::new()),
-                z0: z0.to_vec(),
+                z0,
                 nports: nports as u32,
                 name: name.to_owned(),
                 comments: comments.to_owned(),
-                version,
                 parameter,
             });
         }
@@ -985,31 +1074,16 @@ impl Touchstone {
                 nports,
             });
         }
-        if z0.len() != 1 && z0.len() != nports {
-            return Err(TouchstoneError::Z0Shape {
-                len: z0.len(),
-                nports,
-            });
-        }
-        let z0v = if z0.len() == 1 {
-            vec![z0[0]; nports]
-        } else {
-            z0.to_vec()
-        };
-        let version = if z0v.windows(2).all(|w| w[0] == w[1]) {
-            "1.0".to_owned()
-        } else {
-            "1.1".to_owned()
-        };
+        let z0 = Z0::from_values(z0, nports)?;
         let mut f_hz = frequency.f().expect("live frequency");
         let mut s = data.to_vec();
-        Self::sort_and_check_f(&mut f_hz, &mut s, nports)?;
+        Self::sort_and_check_f(&mut f_hz, &mut s, 2 * nports * nports)?;
         // S is the stored domain: the sorted buffer is kept as-is (no
         // second copy); every other domain converts via the shared helper.
         let s = if parameter == TouchstoneParameter::S {
             s
         } else {
-            Self::convert_to_s(&s, parameter, nports, &z0v)?
+            Self::convert_to_s(&s, parameter, nports, &z0)?
         };
         Ok(Self {
             frequency: crate::frequency::Frequency::from_f(
@@ -1017,11 +1091,10 @@ impl Touchstone {
                 crate::frequency::FrequencyUnit::Hz,
             ),
             s: Arc::new(s),
-            z0: z0v,
+            z0,
             nports: nports as u32,
             name: name.to_owned(),
             comments: comments.to_owned(),
-            version,
             parameter,
         })
     }
@@ -1108,7 +1181,7 @@ impl Touchstone {
         s: &[f64],
         domain: TouchstoneParameter,
         nports: usize,
-        z0: &[f64],
+        z0: &Z0,
     ) -> Result<Vec<f64>, TouchstoneError> {
         if matches!(domain, TouchstoneParameter::G | TouchstoneParameter::H) && nports != 2 {
             return Err(TouchstoneError::DomainPortCount {
@@ -1116,11 +1189,11 @@ impl Touchstone {
                 nports,
             });
         }
-        let block = 2 * nports * nports;
+        let (_, block) = Self::stride_block(nports, "")?;
         let mut out = Vec::with_capacity(s.len());
         for freq_s in s.chunks(block) {
             let m = Self::matrix_from_interleaved(freq_s, nports);
-            let z = Self::s_to_z(&m, z0);
+            let z = Self::s_to_z(&m, z0, nports);
             // Exhaustive match, no wildcard: adding a TouchstoneParameter
             // variant is a compile error here until it is handled — a new
             // domain can never silently compute as another domain. S is
@@ -1144,8 +1217,7 @@ impl Touchstone {
 
     /// S → Z with real per-port z0: `Z = √z0 (I+S)(I−S)⁻¹ √z0` (the exact
     /// inverse of [`Touchstone::z_to_s`]).
-    fn s_to_z(s: &[Complex64], z0: &[f64]) -> Vec<Complex64> {
-        let n = z0.len();
+    fn s_to_z(s: &[Complex64], z0: &Z0, n: usize) -> Vec<Complex64> {
         let mut a = Vec::with_capacity(n * n);
         let mut b = Vec::with_capacity(n * n);
         for i in 0..n {
@@ -1164,7 +1236,7 @@ impl Touchstone {
         let mut z = m;
         for i in 0..n {
             for j in 0..n {
-                z[i * n + j] *= (z0[i] * z0[j]).sqrt();
+                z[i * n + j] *= (z0.get(i) * z0.get(j)).sqrt();
             }
         }
         z
@@ -1219,9 +1291,35 @@ impl Touchstone {
             .collect()
     }
 
-    /// Per-port reference impedance.
-    pub fn z0(&self) -> &[f64] {
-        &self.z0
+    /// Per-port reference impedance (the scalar form expands on demand).
+    pub fn z0(&self) -> std::borrow::Cow<'_, [f64]> {
+        self.z0.cow(self.nports as usize)
+    }
+
+    /// Replace the reference impedance: len 1 (shared) or len `nports`;
+    /// all-equal folds to the scalar form, so [`Touchstone::version`] flips
+    /// both ways. Values must be finite; stored S is NOT renormalized.
+    pub fn set_z0(&mut self, values: &[f64]) -> Result<(), TouchstoneError> {
+        if let Some(i) = values.iter().position(|v| !v.is_finite()) {
+            return Err(TouchstoneError::Z0NotFinite { index: i });
+        }
+        self.z0 = Z0::from_values(values, self.nports as usize)?;
+        Ok(())
+    }
+
+    /// Replace one port's reference impedance; version follows the result.
+    pub fn set_port_z0(&mut self, index: usize, value: f64) -> Result<(), TouchstoneError> {
+        if !value.is_finite() {
+            return Err(TouchstoneError::Z0NotFinite { index });
+        }
+        let n = self.nports as usize;
+        if index >= n {
+            return Err(TouchstoneError::PortIndexOutOfRange { index, nports: n });
+        }
+        let mut values = self.z0.to_vec(n);
+        values[index] = value;
+        self.z0 = Z0::from_values(&values, n)?;
+        Ok(())
     }
 
     /// Build the full write path: a property cannot take a parameter, so this
@@ -1267,9 +1365,9 @@ impl Touchstone {
         format!("{parent}{stem}{ext}")
     }
 
-    /// Render Touchstone text: `#` option line (stored version — never
-    /// re-derived) + comments + data rows in `parameter`/`format`.
-    /// Numbers use shortest-roundtrip formatting (write→read bit-exact).
+    /// Render Touchstone text: `#` option line (R shape = stored z0 variant),
+    /// comments and data rows in `parameter`/`format`. Numbers use
+    /// shortest-roundtrip formatting (write→read bit-exact).
     pub fn to_text(
         &self,
         parameter: TouchstoneParameter,
@@ -1290,21 +1388,19 @@ impl Touchstone {
                 .to_ascii_uppercase(),
             parameter.as_ref(),
             format.as_ref(),
-            // v1.0 writes a single R; v1.1 writes per-port R (stored version).
-            if self.version == "1.0" {
-                self.z0[0].to_string()
-            } else {
-                self.z0
+            // The stored shape decides the R column count.
+            match &self.z0 {
+                Z0::Scalar(v) => Self::format_number(*v),
+                Z0::Ports(v) => v
                     .iter()
                     .map(|v| Self::format_number(*v))
                     .collect::<Vec<_>>()
-                    .join(" ")
+                    .join(" "),
             }
         ));
         out.push('\n');
         let n = self.nports as usize;
-        let stride = 1 + 2 * n * n;
-        let block = 2 * n * n;
+        let (stride, block) = Self::stride_block(n, "")?;
         let mut domain = self.data(parameter, format)?.into_owned();
         // Internal storage is row-major (N11, N12, N21, N22); v1.x
         // 2-port files use N11, N21, N12, N22 — swap off-diagonals
@@ -1394,9 +1490,9 @@ impl Touchstone {
         &self.comments
     }
 
-    /// File format version, `"1.0"` / `"1.1"`.
-    pub fn version(&self) -> &str {
-        &self.version
+    /// File format version, derived from the stored z0 shape.
+    pub fn version(&self) -> &'static str {
+        self.z0.version()
     }
 
     pub fn parameter(&self) -> TouchstoneParameter {
@@ -1421,17 +1517,27 @@ impl Touchstone {
         }
     }
 
-    /// No match is an error guiding the caller to pass nports explicitly.
+    /// Grammar match returns the declared count; no match is an error
+    /// guiding the caller to pass nports explicitly. A matched count of 0 is
+    /// `NportsInvalid`; digits overflowing `usize` are `NportsTooLarge`.
     pub fn nports_from_filename(filename: &str) -> Result<usize, TouchstoneError> {
         match Self::ext_match(filename) {
             Some(start) => {
                 // grammar: '.' + domain letter + digits + 'p'
                 let digits = &filename[start + 2..filename.len() - 1];
-                digits
+                let n = digits
                     .parse::<usize>()
-                    .map_err(|_| TouchstoneError::NportsNoMatch {
+                    .map_err(|_| TouchstoneError::NportsTooLarge {
                         filename: filename.to_owned(),
-                    })
+                        value: digits.to_owned(),
+                    })?;
+                if n == 0 {
+                    return Err(TouchstoneError::NportsInvalid {
+                        filename: filename.to_owned(),
+                        nports: 0,
+                    });
+                }
+                Ok(n)
             }
             None => Err(TouchstoneError::NportsNoMatch {
                 filename: filename.to_owned(),
@@ -1554,7 +1660,8 @@ mod tests {
         // calling, so S here is a dispatch bug and must error, never
         // silently compute as another domain.
         let err =
-            Touchstone::s_to_domain(&[0.0, 0.0], TouchstoneParameter::S, 1, &[50.0]).unwrap_err();
+            Touchstone::s_to_domain(&[0.0, 0.0], TouchstoneParameter::S, 1, &Z0::Scalar(50.0))
+                .unwrap_err();
         // to_string() also exercises the Display arm of the error variant.
         assert!(
             err.to_string().contains("internal dispatch violation: S"),
@@ -1566,7 +1673,7 @@ mod tests {
     fn convert_to_s_rejects_s_as_dispatch_violation() {
         // Private helper: callers pass S through untouched, so S here is a
         // dispatch bug and must error, never silently copy or convert.
-        let err = Touchstone::convert_to_s(&[0.0; 8], TouchstoneParameter::S, 2, &[50.0, 50.0])
+        let err = Touchstone::convert_to_s(&[0.0; 8], TouchstoneParameter::S, 2, &Z0::Scalar(50.0))
             .unwrap_err();
         assert!(
             err.to_string().contains("internal dispatch violation: S"),

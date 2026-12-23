@@ -26,12 +26,11 @@ fn option_line_units_domain_format_r_normalized() {
 }
 
 #[test]
-fn option_line_v11_per_port_r_records_version_11() {
-    // 2-port, per-port R (even all-equal): version recorded as "1.1" from
-    // the R SHAPE, not derived from the values.
+fn option_line_all_equal_per_port_r_folds_to_version_10() {
+    // Per-port R that are all equal fold to the scalar form (version "1.0").
     let text = "# GHZ S RI R 50 50\n1.0 0.1 -0.2 0.3 -0.4 0.5 -0.6 0.7 -0.8";
     let ts = Touchstone::from_text(text, Some(2), None).unwrap();
-    assert_eq!(ts.version(), "1.1");
+    assert_eq!(ts.version(), "1.0");
     assert_eq!(ts.z0(), vec![50.0, 50.0]);
 }
 
@@ -324,7 +323,7 @@ fn option_line_second_r_group_starts_new_run() {
     // loop starts a new run — per-port z0 [50, 45] (v1.1).
     let text = "# GHZ S RI R 50 R 45\n1.0 0.1 0.2 0.3 0.4 0.5 0.6 0.7 0.8";
     let ts = Touchstone::from_text(text, Some(2), None).unwrap();
-    assert_eq!(ts.z0(), &[50.0, 45.0]);
+    assert_eq!(ts.z0().to_vec(), vec![50.0, 45.0]);
     assert_eq!(ts.version(), "1.1");
 }
 

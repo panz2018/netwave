@@ -343,6 +343,17 @@ export class Touchstone {
     return call<Float64Array>(this.handle, "z0", []);
   }
 
+  /** Replace the reference impedance: len 1 (shared) or len `nports`;
+   * all-equal folds to the shared form. Values must be finite. */
+  setZ0(values: ArrayLike<number>): Promise<void> {
+    return call<void>(this.handle, "setZ0", [Array.from(values)]);
+  }
+
+  /** Replace one port's reference impedance (0-based index). */
+  setPortZ0(index: number, value: number): Promise<void> {
+    return call<void>(this.handle, "setPortZ0", [index, value]);
+  }
+
   /** Port count. */
   nports(): Promise<number> {
     return call<number>(this.handle, "nports", []);

@@ -142,7 +142,25 @@ impl resources::Resource for Touchstone {
                 .map(|v| f64_array(&v))
                 .map_err(|e| js(e.to_string())),
             "f" => Ok(f64_array(&self.f())),
-            "z0" => Ok(f64_array(self.z0())),
+            "z0" => Ok(f64_array(&self.z0())),
+            // Mutation verbs: the table holds owned values, so `&mut self`
+            // is the only owner and later reads see the new z0.
+            "setZ0" => {
+                let values = resources::arg_f64_vec(args, 0)?;
+                self.set_z0(&values)
+                    .map(|()| JsValue::UNDEFINED)
+                    .map_err(|e| js(e.to_string()))
+            }
+            "setPortZ0" => {
+                let index = resources::arg_u32(args, 0)? as usize;
+                let value = args
+                    .get(1)
+                    .and_then(|v| v.as_f64())
+                    .ok_or_else(|| js("argument 1 must be a number"))?;
+                self.set_port_z0(index, value)
+                    .map(|()| JsValue::UNDEFINED)
+                    .map_err(|e| js(e.to_string()))
+            }
             "nports" => Ok(JsValue::from_f64(self.nports() as f64)),
             "npoints" => Ok(JsValue::from_f64(f64::from(
                 self.npoints().map_err(|e| js(e.to_string()))?,

@@ -45,6 +45,11 @@ def test_touchstone_drop_frees_immediately() -> None:
         _ = ts.npoints
     with pytest.raises(ValueError):
         ts.data("S", "RI")
+    # Mutation verbs honor the same post-drop guard as every accessor.
+    with pytest.raises(ValueError):
+        ts.set_z0([50.0])
+    with pytest.raises(ValueError):
+        ts.set_port_z0(0, 50.0)
     ts.drop()  # idempotent
 
 

@@ -64,6 +64,8 @@ TOUCHSTONE_VERBS = {
     "h",
     "f",
     "z0",
+    "setZ0",
+    "setPortZ0",
     "nports",
     "npoints",
     "name",

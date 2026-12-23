@@ -127,6 +127,30 @@ describe("touchstone node factories", () => {
     const f = Frequency.fromF([1.0], "GHz");
     expect(() => Touchstone.fromData(f, [1.0, 0.0], [50.0, 45.0], "S")).toThrow(/z0/);
   });
+
+  it("zero-port filename error propagates with the filename", () => {
+    // `.s0p` matches the grammar but 0 ports is illegal (not a mismatch).
+    expect(() => Touchstone.nportsFromFilename("x.s0p")).toThrow(/x\.s0p/);
+    expect(() => Touchstone.fromText("# GHZ S RI R 50\n", undefined, "/d/x.s0p")).toThrow(
+      /port count 0/,
+    );
+  });
+
+  it("setZ0/setPortZ0 flip version both ways", () => {
+    const ts = Touchstone.fromText("# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8", 2);
+    expect(ts.version).toBe("1.0");
+    ts.setZ0([50.0, 25.0]);
+    expect(ts.nports).toBe(2); // setZ0 never changes the port count
+    expect(Array.from(ts.z0)).toEqual([50.0, 25.0]);
+    expect(ts.version).toBe("1.1");
+    ts.setZ0([50.0, 50.0]);
+    expect(ts.version).toBe("1.0"); // all-equal folds back to the scalar form
+    ts.setPortZ0(1, 25.0);
+    expect(ts.version).toBe("1.1");
+    expect(() => ts.setPortZ0(2, 25.0)).toThrow(/out of range/);
+    expect(() => ts.setZ0([Number.NaN, 50.0])).toThrow(/finite/);
+    expect(() => ts.setZ0([1.0, 2.0, 3.0])).toThrow(/z0 length/);
+  });
 });
 
 describe("touchstone node data plane", () => {

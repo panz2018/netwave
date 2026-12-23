@@ -216,6 +216,43 @@ def test_nports_from_filename_static() -> None:
         netwave.Touchstone.nports_from_filename("notes.txt")
 
 
+def test_zero_port_filename_error_propagates() -> None:
+    # `.s0p` matches the grammar but 0 ports is illegal (not a mismatch).
+    with pytest.raises(ValueError, match="x.s0p"):
+        netwave.Touchstone.nports_from_filename("x.s0p")
+    with pytest.raises(ValueError, match="port count 0"):
+        netwave.Touchstone.from_text("# GHZ S RI R 50\n", path="/d/x.s0p")
+
+
+def test_set_z0_flips_version_both_ways() -> None:
+    ts = netwave.Touchstone.from_text("# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8", 2)
+    assert ts.version == "1.0"
+    ts.set_z0([50.0, 25.0])
+    assert ts.nports == 2  # unchanged: set_z0 never changes the port count
+    assert ts.z0.tolist() == [50.0, 25.0]
+    assert ts.version == "1.1"
+    ts.set_z0([50.0, 50.0])
+    assert ts.version == "1.0"  # all-equal folds back to the scalar form
+    ts.set_z0([75.0])  # shared scalar accepted
+    assert ts.z0.tolist() == [75.0, 75.0]
+    with pytest.raises(ValueError, match="z0 length"):
+        ts.set_z0([1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="finite"):
+        ts.set_z0([float("nan"), 50.0])
+
+
+def test_set_port_z0_single_port() -> None:
+    ts = netwave.Touchstone.from_text("# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8", 2)
+    assert ts.version == "1.0"
+    ts.set_port_z0(1, 25.0)
+    assert ts.z0.tolist() == [50.0, 25.0]
+    assert ts.version == "1.1"
+    ts.set_port_z0(1, 50.0)
+    assert ts.version == "1.0"
+    with pytest.raises(ValueError, match="out of range"):
+        ts.set_port_z0(2, 25.0)
+
+
 def test_from_data_version_from_z0_values() -> None:
     f = netwave.Frequency.from_f([1.0, 2.0], "GHz")
     ts = netwave.Touchstone.from_data(f, [1.0, 0.1, 0.9, -0.2], 50.0, "S")

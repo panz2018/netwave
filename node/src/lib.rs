@@ -377,6 +377,25 @@ impl Touchstone {
         Ok(self.core()?.z0().to_vec())
     }
 
+    /// Replace the reference impedance: len 1 (shared) or len `nports`;
+    /// all-equal folds to the shared form. Values must be finite.
+    #[napi(js_name = "setZ0")]
+    pub fn set_z0(&mut self, values: Vec<f64>) -> Result<()> {
+        self.core()?;
+        self.0
+            .set_z0(&values)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
+    /// Replace one port's reference impedance (0-based index).
+    #[napi(js_name = "setPortZ0")]
+    pub fn set_port_z0(&mut self, index: u32, value: f64) -> Result<()> {
+        self.core()?;
+        self.0
+            .set_port_z0(index as usize, value)
+            .map_err(|e| Error::from_reason(e.to_string()))
+    }
+
     /// Port count.
     #[napi(getter)]
     pub fn nports(&self) -> Result<u32> {
@@ -503,12 +522,17 @@ impl Touchstone {
     }
 
     /// Filename → port count (grammar `\.[ghsyz]\d+p`); no match throws
-    /// guiding the caller to pass nports explicitly.
+    /// guiding the caller to pass nports explicitly. A count that exceeds
+    /// u32 throws (never silently truncated).
     #[napi]
     pub fn nports_from_filename(filename: String) -> Result<u32> {
-        CoreTouchstone::nports_from_filename(&filename)
-            .map(|n| n as u32)
-            .map_err(|e| Error::from_reason(e.to_string()))
+        let n = CoreTouchstone::nports_from_filename(&filename)
+            .map_err(|e| Error::from_reason(e.to_string()))?;
+        u32::try_from(n).map_err(|_| {
+            Error::from_reason(format!(
+                "invalid nports {n} (from {filename:?}): exceeds the maximum port count"
+            ))
+        })
     }
 
     /// Deterministic manual reclamation (the unified cross-end verb).

@@ -71,21 +71,23 @@ fn to_text_ma_db_roundtrip_within_tol() {
 }
 
 #[test]
-fn write_preserves_stored_version_11_all_equal_z0() {
-    // 1.1 file (per-port R, all equal 50): write must keep "# ... R 50 50"
-    // (stored version), NOT re-derive "1.0" from equal values.
+fn write_folds_all_equal_per_port_r_to_single_r() {
+    // Per-port R all equal 50: folds to the scalar form on read, so the
+    // written option line carries a single R and version is "1.0";
+    // re-parsing is idempotent.
     let text = "# GHZ S MA R 50 50\n1.0 0.5 -30 0.1 170 0.1 170 0.8 -45";
     let ts = Touchstone::from_text(text, Some(2), None).unwrap();
-    assert_eq!(ts.version(), "1.1");
+    assert_eq!(ts.version(), "1.0");
     let out = ts
         .to_text(TouchstoneParameter::S, TouchstoneFormat::MA)
         .unwrap();
     assert!(
-        out.contains("# GHZ S MA R 50 50"),
-        "option line must stay 1.1: {out}"
+        out.contains("# GHZ S MA R 50\n"),
+        "option line must fold to a single R: {out}"
     );
     let back = Touchstone::from_text(&out, Some(2), None).unwrap();
-    assert_eq!(back.version(), "1.1");
+    assert_eq!(back.version(), "1.0");
+    assert_eq!(back.z0(), ts.z0());
 }
 
 #[test]

@@ -462,7 +462,24 @@ impl Touchstone {
     /// Per-port reference impedance (the single authority).
     #[getter]
     fn z0<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyArray1<f64>>> {
-        Ok(PyArray1::from_slice(py, self.core()?.z0()))
+        Ok(PyArray1::from_slice(py, &self.core()?.z0()))
+    }
+
+    /// Replace the reference impedance: len 1 (shared) or len `nports`;
+    /// all-equal folds to the shared form. Values must be finite.
+    fn set_z0(&mut self, values: Vec<f64>) -> PyResult<()> {
+        if self.1 {
+            return Err(PyValueError::new_err("Touchstone is dropped"));
+        }
+        self.0.set_z0(&values).map_err(ts_err)
+    }
+
+    /// Replace one port's reference impedance (0-based index).
+    fn set_port_z0(&mut self, index: usize, value: f64) -> PyResult<()> {
+        if self.1 {
+            return Err(PyValueError::new_err("Touchstone is dropped"));
+        }
+        self.0.set_port_z0(index, value).map_err(ts_err)
     }
 
     /// Port count.

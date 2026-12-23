@@ -36,8 +36,10 @@ fn main() -> std::io::Result<()> {
         let sbytes: &[u8] =
             unsafe { std::slice::from_raw_parts(ts.s().as_ptr() as *const u8, ts.s().len() * 8) };
         std::fs::File::create(sample_dir.join("s.bin"))?.write_all(sbytes)?;
+        // Bind the Cow: the raw pointer must not outlive the temporary.
+        let z0 = ts.z0();
         let zbytes: &[u8] =
-            unsafe { std::slice::from_raw_parts(ts.z0().as_ptr() as *const u8, ts.z0().len() * 8) };
+            unsafe { std::slice::from_raw_parts(z0.as_ptr() as *const u8, z0.len() * 8) };
         std::fs::File::create(sample_dir.join("z0.bin"))?.write_all(zbytes)?;
         std::fs::write(sample_dir.join("version.txt"), ts.version())?;
         std::fs::write(
