@@ -26,6 +26,8 @@ mkdir -p coverage
 # package, so no separate cargo test step is needed for the feature).
 cargo llvm-cov -p netwave --features native-http --codecov --output-path coverage/coverage-core.json
 python3 scripts/coverage_gate.py coverage/coverage-core.json 100
+# The browser glue crate's native tests run here: no other gate executes them.
+cargo test -q -p netwave-browser
 cargo build --workspace --all-targets
 
 # Post-run: drain first so its "broken chain this round" detection is never

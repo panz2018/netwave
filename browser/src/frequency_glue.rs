@@ -93,10 +93,9 @@ impl resources::Resource for Frequency {
                     .map(|v| f64_array(&v))
                     .map_err(|e| js(e.to_string()))
             }
-            // `copy` is NOT dispatched here: it must allocate a NEW handle
-            // via `insert`, which re-locks the registry that instance
-            // dispatch already holds (std Mutex is not reentrant -> panic).
-            // `copy` is a factory, so it rides the namespace channel below.
+            // `copy` is NOT dispatched here: it allocates a NEW handle via
+            // `insert`, and factories ride the namespace channel below —
+            // instance dispatch answers for the handle it was given.
             "toString" => Ok(JsValue::from_str(&self.to_string())),
             _ => Err(unknown_method("frequency", method)),
         }

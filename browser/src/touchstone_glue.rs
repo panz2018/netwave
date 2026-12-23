@@ -258,10 +258,9 @@ pub fn call_namespace(method: &str, args: &[JsValue]) -> Result<JsValue, JsValue
         // user only ever passes the object). The table entry is type-
         // erased, so `as_any` downcasts it back to `Frequency` (internal,
         // never surfaces on a binding). The hosted axis is read out as owned
-        // Hz (the lock is not reentrant, so the new `Frequency` is rebuilt
-        // after `with_any` returns — same pattern as the `frequency`/`copy`
-        // arm). `data` arrives moved via the shell's transfer list (the
-        // `upload` replacement).
+        // Hz and the new `Frequency` is rebuilt after `with_any` returns — same
+        // pattern as the `frequency`/`copy` arm. `data` arrives moved via the
+        // shell's transfer list (the `upload` replacement).
         "fromData" => {
             let freq_handle = resources::arg_u32(args, 0)?;
             let data = resources::arg_f64_vec(args, 1)?;

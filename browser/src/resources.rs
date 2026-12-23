@@ -84,24 +84,18 @@ impl Registry {
         }
     }
 
-    /// Borrow the instance behind `handle` and dispatch into its `match`.
-    /// An unknown handle reports through the plain-string error channel so
-    /// the table path stays testable off-wasm (the instance's own `match`
-    /// builds `JsValue` values, which abort off-wasm — the worker roundtrip
-    /// covers that leg).
-    fn instance_call(
-        &mut self,
-        handle: u32,
-        method: &str,
-        args: &[JsValue],
-    ) -> Result<JsValue, String> {
-        let resource = self
-            .instances
-            .get_mut(&handle)
-            .ok_or_else(|| format!("unknown or dropped handle: {handle}"))?;
-        resource
-            .call(method, args)
-            .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")))
+    /// Remove the resource behind `handle`; the caller owns it until [`put`]
+    /// welds it back. A wasm trap between the two drops the resource (that
+    /// handle is lost) but never leaves the table locked.
+    fn take(&mut self, handle: u32) -> Result<Box<dyn Resource>, String> {
+        self.instances
+            .remove(&handle)
+            .ok_or_else(|| format!("unknown or dropped handle: {handle}"))
+    }
+
+    /// Weld a resource back under its original handle.
+    fn put(&mut self, handle: u32, resource: Box<dyn Resource>) {
+        self.instances.insert(handle, resource);
     }
 
     /// Mount a module namespace under its module name.
@@ -149,31 +143,32 @@ pub fn namespace(name: &str) -> Result<NamespaceFn, String> {
     registry().lock().unwrap().namespace(name)
 }
 
-/// Dispatch one call against the instance behind `handle`.
+/// Dispatch one call against the instance behind `handle`. The resource is
+/// taken out of the table for the duration of the call, so a wasm trap inside
+/// core drops only that handle and never leaves the table locked.
 pub fn instance_call(handle: u32, method: &str, args: &[JsValue]) -> Result<JsValue, String> {
-    registry()
-        .lock()
-        .unwrap()
-        .instance_call(handle, method, args)
+    let mut resource = registry().lock().unwrap().take(handle)?;
+    let result = resource
+        .call(method, args)
+        .map_err(|e| e.as_string().unwrap_or_else(|| format!("{e:?}")));
+    registry().lock().unwrap().put(handle, resource);
+    result
 }
 
-/// Borrow the instance behind `handle` as `&dyn Any` and run `f` on it,
-/// releasing the lock before returning. Generic over the closure so the
-/// table never names a concrete type (open/closed): the CALLER downcasts to
-/// the type it hosts. Used by a namespace factory that consumes another
-/// hosted resource (e.g. `touchstone`/`fromData` reading a hosted
-/// `Frequency`). `f` MUST NOT re-enter the registry (std Mutex is not
-/// reentrant) — extract owned data out, then build/insert after the return.
+/// Take the instance behind `handle` out of the table and run `f` on it with
+/// the lock released. Generic over the closure so the table never names a
+/// concrete type (open/closed): the CALLER downcasts to the type it hosts.
+/// Used by a namespace factory that consumes another hosted resource (e.g.
+/// `touchstone`/`fromData` reading a hosted `Frequency`). A trap inside `f`
+/// drops only that handle; the table stays usable.
 pub fn with_any<R: 'static>(
     handle: u32,
     f: impl FnOnce(&dyn std::any::Any) -> R,
 ) -> Result<R, String> {
-    let reg = registry().lock().unwrap();
-    let resource = reg
-        .instances
-        .get(&handle)
-        .ok_or_else(|| format!("unknown or dropped handle: {handle}"))?;
-    Ok(f(resource.as_any()))
+    let resource = registry().lock().unwrap().take(handle)?;
+    let result = f(resource.as_any());
+    registry().lock().unwrap().put(handle, resource);
+    Ok(result)
 }
 
 /// The single wasm entry: the verb-count-independent fixed template.
@@ -287,6 +282,38 @@ mod tests {
         fn drop(&mut self) {
             TEST_LIVE.fetch_sub(1, Ordering::SeqCst);
         }
+    }
+
+    /// A resource whose every call panics before building any `JsValue`
+    /// (native-safe): witnesses that a trapping call drops only its own handle.
+    struct PanickingResource;
+
+    impl Resource for PanickingResource {
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn call(&mut self, _method: &str, _args: &[JsValue]) -> Result<JsValue, JsValue> {
+            panic!("boom from panicking resource");
+        }
+    }
+
+    #[test]
+    fn panicking_call_drops_only_its_handle_and_table_survives() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let h_boom = insert(Box::new(PanickingResource));
+        let h_ok = insert(Box::new(TestResource { value: 7 }));
+        // Native unwinding stands in for the wasm trap (design.md probe).
+        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            instance_call(h_boom, "boom", &[])
+        }));
+        assert!(outcome.is_err(), "the panic must propagate out of call");
+        // The panicking resource left the table with it: its handle is unknown.
+        let err = instance_call(h_boom, "boom", &[]).expect_err("handle reclaimed");
+        assert!(err.contains("unknown or dropped handle"), "{err}");
+        let h3 = insert(Box::new(TestResource { value: 8 }));
+        remove(h3).unwrap();
+        remove(h_ok).unwrap();
     }
 
     #[test]
