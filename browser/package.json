@@ -18,7 +18,7 @@
     "./worker": "./dist/netwave.worker.js"
   },
   "scripts": {
-    "build": "pnpm gen:values && cross-env CARGO_TARGET_DIR=./target-wasm wasm-pack build --target web --out-dir dist/wasm && tsdown && node scripts/publish_shell.mjs",
+    "build": "pnpm gen:values && cross-env CARGO_TARGET_DIR=./target-wasm RUSTFLAGS=\"-Ctarget-feature=+simd128\" wasm-pack build --target web --out-dir dist/wasm && tsdown && node scripts/publish_shell.mjs",
     "gen:values": "node scripts/gen_values.mjs",
     "dump": "node scripts/dump.mjs",
     "test": "bash scripts/test.sh",

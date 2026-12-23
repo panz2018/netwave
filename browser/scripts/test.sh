@@ -88,6 +88,8 @@ fi
 python3 scripts/run/clean_stray_profraw.py
 
 pnpm -C browser build
+# SIMD probe: grade the built artifact for f64x2 (simd128) instructions.
+bash browser/scripts/check_simd.sh
 # Type gate (tsc --noEmit): right after the build so type errors abort before the
 # slow coverage chain below (node runs it last for historical reasons only).
 pnpm -C browser typecheck

@@ -276,6 +276,8 @@ jobs:
         # uses CARGO_TARGET_DIR=./target-wasm, so this build is not instrumented
         # and is unaffected by the node coverage chain's show-env below.
         run: pnpm -C browser build
+      - name: SIMD probe (f64x2 in the built wasm)
+        run: bash browser/scripts/check_simd.sh
       - name: node test entry (native glue coverage + typecheck)
         # Command details live once in node/scripts/test.sh — the same file
         # local `pnpm test:node` calls (show-env/clean/build:debug/test:unit/
