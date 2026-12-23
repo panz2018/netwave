@@ -52,6 +52,37 @@ describe("browser touchstone factories", () => {
     await expect(m.Touchstone.fromText("# GHZ S RI R 50\n1.0 abc 0.1\n", 1)).rejects.toThrow(/abc/);
   });
 
+  it("zero-port filename error rejects with the filename", async () => {
+    const m = await import("../../src/index.browser.ts");
+    // `.s0p` matches the grammar but 0 ports is illegal (not a mismatch).
+    await expect(m.Touchstone.nportsFromFilename("x.s0p")).rejects.toThrow(/x\.s0p/);
+    await expect(m.Touchstone.fromText("# GHZ S RI R 50\n", undefined, "/d/x.s0p")).rejects.toThrow(
+      /port count 0/,
+    );
+  });
+
+  it("setZ0/setPortZ0 flip version both ways", async () => {
+    const m = await import("../../src/index.browser.ts");
+    const ts = await m.Touchstone.fromText("# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8", 2);
+    expect(await ts.version()).toBe("1.0");
+    await ts.setZ0([50.0, 25.0]);
+    expect(await ts.nports()).toBe(2); // setZ0 never changes the port count
+    expect(Array.from(await ts.z0)).toEqual([50.0, 25.0]);
+    expect(await ts.version()).toBe("1.1");
+    await ts.setZ0([50.0, 50.0]);
+    expect(await ts.version()).toBe("1.0"); // all-equal folds back to scalar
+    await ts.setPortZ0(1, 25.0);
+    expect(await ts.version()).toBe("1.1");
+    await expect(ts.setPortZ0(2, 25.0)).rejects.toThrow(/out of range/);
+    await expect(ts.setZ0([Number.NaN, 50.0])).rejects.toThrow(/finite/);
+    await expect(ts.setZ0([1.0, 2.0, 3.0])).rejects.toThrow(/z0 length/);
+    // A non-number value argument rejects (the arg-parse arm, not a silent 0).
+    await expect(ts.setPortZ0(0, undefined as unknown as number)).rejects.toThrow(
+      /must be a number/,
+    );
+    await ts.drop();
+  });
+
   it("fromFile transfers the bytes (buffer detached afterwards)", async () => {
     const m = await import("../../src/index.browser.ts");
     const bytes = new TextEncoder().encode(Z2P);
