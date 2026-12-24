@@ -36,7 +36,7 @@ spec; environment gotchas and implementation lessons live in the
 ```bash
 pnpm install                        # JS dev tooling (biome, prettier, markdownlint)
 pnpm test:rs                      # Rust core tests + coverage + build watchdog
-                                    # (scripts/run/test_rs.sh; needs cargo-llvm-cov)
+                                    # (core/scripts/test.sh; needs cargo-llvm-cov)
 pnpm test:py                      # Python binding tests + rust glue coverage
                                     # (python/scripts/test.sh; needs cargo-llvm-cov + uv;
                                     # first run compiles maturin — for a fast loop use

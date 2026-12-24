@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Browser test entry: build the wasm artifact, run the node-driven unit suite and
-# the real-browser suite. Single source of truth for browser test command details —
-# local `pnpm test:browser` and the CI browser job both call this file, so parameters
-# cannot drift apart.
+# Browser test entry: build the wasm artifact, run the browser crate's native
+# host tests, the node-driven unit suite and the real-browser suite. Single
+# source of truth for browser test command details — local `pnpm test:browser`
+# and the CI browser job both call this file, so parameters cannot drift apart.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -90,6 +90,11 @@ python3 scripts/run/clean_stray_profraw.py
 pnpm -C browser build
 # SIMD probe: grade the built artifact for f64x2 (simd128) instructions.
 bash browser/scripts/check_simd.sh
+# Browser crate native tests (host target): registry take-out survival tests,
+# owned by this package. Placed before the instrumented wasm coverage chain —
+# the chain is the repo's slowest segment, so the cheap host test fails fast.
+# It grades no coverage: host target lines stay outside the wasm lcov denominator.
+cargo test -q -p netwave-browser
 # Type gate (tsc --noEmit): right after the build so type errors abort before the
 # slow coverage chain below (node runs it last for historical reasons only).
 pnpm -C browser typecheck

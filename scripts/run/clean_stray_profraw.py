@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """CLI shell over the single stray-profraw implementation (`drain_stray_profraw`
 in lib.repository): delete `*.profraw` outside `target/` and fail, because such
-files prove the coverage chain did not take effect. Called by ci.yml drain
-steps and scripts/run/test_rs.sh.
+files prove the coverage chain did not take effect. Called by the package test
+entry scripts (core, python, node, browser) and the vitest native global setup.
 
 Usage: python3 scripts/run/clean_stray_profraw.py [root]  (root defaults to
 the repo root; pass a directory to scan a subtree)."""

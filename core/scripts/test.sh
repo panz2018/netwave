@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
-# Rust test entry: core coverage chain + build watchdog + stray-profraw drain.
-# Single source of truth for rust test command details — local `pnpm test:rs`
-# and the CI rust job both call this file, so parameters cannot drift apart.
+# Core test entry (package-owned, like the python/node/browser scripts/test.sh):
+# core coverage chain + floor + build watchdog + stray-profraw drain. Single
+# source of truth for rust test command details — local `pnpm test:rs` and the
+# CI rust job both call this file, so parameters cannot drift apart.
+# The workspace build watchdog stays here instead of each crate's entry: this
+# chain already compiles the workspace for coverage, so one chain builds every
+# crate's targets as a free side effect — the cheapest full-repo compile point.
 set -euo pipefail
 
 cd "$(dirname "$0")/../.."
@@ -26,8 +30,6 @@ mkdir -p coverage
 # package, so no separate cargo test step is needed for the feature).
 cargo llvm-cov -p netwave --features native-http --codecov --output-path coverage/coverage-core.json
 python3 scripts/coverage_gate.py coverage/coverage-core.json 100
-# The browser glue crate's native tests run here: no other gate executes them.
-cargo test -q -p netwave-browser
 cargo build --workspace --all-targets
 
 # Post-run: drain first so its "broken chain this round" detection is never

@@ -12,7 +12,7 @@ from lib.repository import ROOT
 
 PKG = ROOT / "package.json"
 CI = ROOT / ".github" / "workflows" / "ci.yml"
-TEST_RS = ROOT / "scripts" / "run" / "test_rs.sh"
+TEST_RS = ROOT / "core" / "scripts" / "test.sh"
 TEST_PY = ROOT / "python" / "scripts" / "test.sh"
 
 

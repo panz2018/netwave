@@ -66,5 +66,5 @@
   = core 零可达 panic，take-out 只是最后保险；wasm panic 机制结论再引用
   以 change `nports-guard-simd-unwind` design.md 实测记录为准，禁重新调研
 - 复发检测：`cargo test -p netwave-browser`（native panic 存活测试，
-  `test_rs.sh` 执行）；review Standards 轴 grep `resources.rs` 出现持锁
+  `browser/scripts/test.sh` 执行）；review Standards 轴 grep `resources.rs` 出现持锁
   `resource.call`/持锁闭包即打回

@@ -24,7 +24,7 @@ jobs:
   # command details. Matrix jobs below only run tests (they need compiled
   # artifacts); never duplicate a check command there. The rust test chain
   # is delegated the same way: package.json test:rs and this file both call
-  # scripts/run/test_rs.sh.
+  # core/scripts/test.sh.
   # ubuntu-latest ships rust + python preinstalled; uv and pnpm are setup.
   lint:
     runs-on: ubuntu-latest
@@ -60,8 +60,8 @@ jobs:
 
   # Rust matrix: native platforms only (macOS covers Apple Silicon).
   # wasm32 lives in its own `browser` job below: it shares no step
-  # with the native cells (no cargo test; needs wasm target + wasm-pack +
-  # pnpm), so keeping it here would need an `if` on nearly every step.
+  # with the native cells (needs wasm target + wasm-pack + pnpm), so
+  # keeping it here would need an `if` on nearly every step.
   rust:
     name: rust (${{ matrix.target }})
     strategy:
@@ -91,11 +91,11 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/install_cargo_llvm_cov.sh
       - name: rust test entry (core coverage + build watchdog + profraw drain)
-        # Command details live once in scripts/run/test_rs.sh — the same file
+        # Command details live once in core/scripts/test.sh — the same file
         # local `pnpm test:rs` calls (llvm-cov -p netwave, coverage_gate floor
         # 100, build watchdog, pre/post stray-profraw drain). No pnpm/Node
         # env here: the script only needs cargo + python3.
-        run: bash scripts/run/test_rs.sh
+        run: bash core/scripts/test.sh
       - name: upload core coverage report
         uses: actions/upload-artifact@v7
         with:
@@ -163,8 +163,8 @@ jobs:
       - name: browser test entry (browser build + node unit suite + real browser)
         # Command details live once in browser/scripts/test.sh — the same file
         # local `pnpm test:browser` calls via `pnpm -C browser test` (toolchain
-        # probes, browser build, node-driven unit suite, instrumented browser
-        # rust coverage chain, real-browser suite). The --coverage flag is baked
+        # probes, browser build, crate native tests, node unit suite, instrumented
+        # browser rust coverage chain, real-browser suite). The --coverage flag is baked
         # into browser/package.json's test:unit/test:e2e, not repeated here.
         shell: bash
         run: pnpm -C browser test
