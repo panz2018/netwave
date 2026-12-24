@@ -36,4 +36,5 @@
 - [x] 4.3 `迟到追加`：apply 中途新增决定时写入 proposal 已定裁决段并补对应任务载体。验证: `pnpm check:meta`
 - [x] 4.4 执行全量测试，确认四端测试和对拍全绿。验证: `pnpm test`
 - [x] 4.5 执行 `三轴` review，按 Standards/Spec/Lessons 对照本 change 工件审实现 diff，硬伤清零。验证: `pnpm check`
+- [x] 4.7 `Plan整删`：按 grilling Q5 整删 Plan/ 两文件已落地内容（接口统一 §5.6/§6.1/§9 注/纠正记录第 3 条、性能修复 §10 注），不留"已定并落地"字样；小节顺次改号并修内部引用。验证: `pnpm check:md`
 - [x] 4.6 最后执行 `check:outdated`，按依赖升级 spec 消化所报 LAG 并复跑至 SUMMARY 归零。验证: `pnpm check:outdated`
