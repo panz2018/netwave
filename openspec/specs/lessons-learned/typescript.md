@@ -41,16 +41,6 @@
   `cat /proc/sys/kernel/random/uuid | tr -d '-' | sudo tee /etc/machine-id`
 - 复发检测：文字规则（环境类，不可自动门禁）
 
-### LL-050 wasm glue 清空后须 `extern crate` 强制链接 core
-
-- 犯过：把 wasm 入口全部下沉 core 后，glue crate `lib.rs` 只剩文档注释、
-  无任何对 `netwave` 的引用，Rust 不再把 core 链进 cdylib，`wasm-pack build`
-  产出的 `.js`/`.d.ts` 导出面为空（worker 全部命令 unknown）
-- 规则：入口全在 core 时，glue `lib.rs` MUST 保留 `extern crate netwave;`
-  强制链接，否则 core 的 `#[wasm_bindgen]` 导出全部丢失
-- 复发检测：`pnpm -C browser build` 后 grep glue 的
-  `netwave_browser.d.ts` 含 `network_upload` 等入口；worker 往返测试即红
-
 ### LL-051 napi `usize` 映射 bigint 破坏三端类型平价
 
 - 犯过：node `Frequency::npoints()` 返回 `usize`，napi 映射成 JS `bigint`，
@@ -59,3 +49,22 @@
   `isize`（napi→bigint）；与 `live_count` 同因（见 frequency.rs 注释）
 - 复发检测：review Standards 轴 grep napi 签名中的 `usize`/`isize`；
   `check_vocab_types.py` 扩类型断言时覆盖返回类型
+
+### LL-123 wasm32 stable 下 panic 不可 catch，注册表 MUST NOT 持锁跨调用
+
+- 犯过：设计"panic=unwind + catch_unwind 兜 worker 存活"并写进提案，实测
+  整条路线物理不可能——stable rustc wasm32 只发 legacy EH（现代 Chromium
+  已删支持），panic 直接 trap 成 `RuntimeError: unreachable`；预编译 std
+  仅 abort 线（纯 cargo unwind 报 `core requires panic strategy abort`），
+  wasm-pack 写死 `panic_abort`。连带发现：wasm 无 atomics 时 std mutex 是
+  一个 bool（`sys/sync/mutex/no_threads.rs`），trap 跳过 `MutexGuard::drop`
+  → 锁永久卡死，持锁调用让实例一次性报废（探针：trap 后下次 lock 即 trap）
+- 规则：browser 注册表对 core 的调用 MUST 走 take-out（先取出资源、释放锁、
+  再调用、成功后放回）——trap 只丢该句柄，表与其余句柄存活（探针实证）。
+  MUST NOT 写"无限存活"：每次 trap 泄漏该调用栈段（`call` 导出 SP 只减不
+  重置）与参数堆/externref 槽，浅 panic 数千次量级后栈耗尽。防线唯一真相
+  = core 零可达 panic，take-out 只是最后保险；wasm panic 机制结论再引用
+  以 change `nports-guard-simd-unwind` design.md 实测记录为准，禁重新调研
+- 复发检测：`cargo test -p netwave-browser`（native panic 存活测试，
+  `test_rs.sh` 执行）；review Standards 轴 grep `resources.rs` 出现持锁
+  `resource.call`/持锁闭包即打回

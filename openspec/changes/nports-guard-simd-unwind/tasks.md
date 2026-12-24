@@ -24,16 +24,16 @@
 
 ## 3. worker 存活（take-out 注册表）
 
-- [ ] 3.1 `take-out`：`browser/src/resources.rs` 注册表持锁调用改 take/put——`instance_call`/`with_any` 先把资源取出表、锁释放后再调用、成功后放回；trap/panic 只丢该句柄。验证: `cargo test -p netwave-browser`
-- [ ] 3.2 `panic源`：browser crate 测试模块造 `call()` 必 panic 的 TestResource，native `catch_unwind` 接住，断言肇事句柄报 unknown、表与其余句柄照常工作；`cargo test -p netwave-browser` 接入 `scripts/run/test_rs.sh`（当前无闸门跑该 crate native 测试）。验证: `pnpm test:rs`
-- [ ] 3.3 `注释波及`：`frequency_glue.rs`/`touchstone_glue.rs` 两处"锁不可重入故等返回后 insert"注释按 take-out 语义改写。验证: `pnpm check`
-- [ ] 3.4 `unwind证伪` + `账本落条`：typescript.md 新增 wasm panic/take-out 条目（含存活有界的诚实措辞）+ INDEX 行；退役 LL-050/LL-062（判据③前提消失，读码实证）等量删除，退役映射留本 design.md。验证: `pnpm check:md`
+- [x] 3.1 `take-out`：`browser/src/resources.rs` 注册表持锁调用改 take/put——`instance_call`/`with_any` 先把资源取出表、锁释放后再调用、成功后放回；trap/panic 只丢该句柄。验证: `cargo test -p netwave-browser`
+- [x] 3.2 `panic源`：browser crate 测试模块造 `call()` 必 panic 的 TestResource，native `catch_unwind` 接住，断言肇事句柄报 unknown、表与其余句柄照常工作；`cargo test -p netwave-browser` 接入 `scripts/run/test_rs.sh`（当前无闸门跑该 crate native 测试）。验证: `pnpm test:rs`
+- [x] 3.3 `注释波及`：`frequency_glue.rs`/`touchstone_glue.rs` 两处"锁不可重入故等返回后 insert"注释按 take-out 语义改写。验证: `pnpm check`
+- [x] 3.4 `unwind证伪` + `账本落条`：typescript.md 新增 wasm panic/take-out 条目（含存活有界的诚实措辞）+ INDEX 行；退役 LL-050/LL-062（判据③前提消失，读码实证）等量删除，退役映射留本 design.md。验证: `pnpm check:md`
 
 ## 4. 收尾闸门
 
-- [ ] 4.1 `Plan回写`：把推翻 999 上限的已定裁决回写 `Plan/性能修复与并行架构.md`（5.2 节与拍板表），apply 完成后执行 `Plan/` 瘦身删除本 change 已完成章节，未完成任务行保留。验证: `pnpm check:md`
-- [ ] 4.2 `打包`：确认本 change 打包为单 change、三组任务、`skip_specs: true`；本次无改名/移动/删除文件，`引用归位` 与 `旧名清零` 按门禁机器判定执行（基线 diff 为空即通过）。验证: `pnpm check`
-- [ ] 4.3 `迟到追加`：apply 中途新增决定时写入 proposal 已定裁决段并补对应任务载体。验证: `pnpm check:meta`
-- [ ] 4.4 执行全量测试，确认四端测试和对拍全绿。验证: `pnpm test`
-- [ ] 4.5 执行 `三轴` review，按 Standards/Spec/Lessons 对照本 change 工件审实现 diff，硬伤清零。验证: `pnpm check`
-- [ ] 4.6 最后执行 `check:outdated`，按依赖升级 spec 消化所报 LAG 并复跑至 SUMMARY 归零。验证: `pnpm check:outdated`
+- [x] 4.1 `Plan回写`：把推翻 999 上限的已定裁决回写 `Plan/性能修复与并行架构.md`（5.2 节与拍板表），apply 完成后执行 `Plan/` 瘦身删除本 change 已完成章节，未完成任务行保留。验证: `pnpm check:md`
+- [x] 4.2 `打包`：确认本 change 打包为单 change、三组任务、`skip_specs: true`；本次无改名/移动/删除文件，`引用归位` 与 `旧名清零` 按门禁机器判定执行（基线 diff 为空即通过）。验证: `pnpm check`
+- [x] 4.3 `迟到追加`：apply 中途新增决定时写入 proposal 已定裁决段并补对应任务载体。验证: `pnpm check:meta`
+- [x] 4.4 执行全量测试，确认四端测试和对拍全绿。验证: `pnpm test`
+- [x] 4.5 执行 `三轴` review，按 Standards/Spec/Lessons 对照本 change 工件审实现 diff，硬伤清零。验证: `pnpm check`
+- [x] 4.6 最后执行 `check:outdated`，按依赖升级 spec 消化所报 LAG 并复跑至 SUMMARY 归零。验证: `pnpm check:outdated`

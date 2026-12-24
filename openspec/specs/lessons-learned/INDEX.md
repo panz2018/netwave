@@ -34,12 +34,10 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-046 | core       | 绑定宏 glue 计入 core 覆盖率，属性+导入须 not(coverage) 剥离                                                  |
 | LL-047 | ci         | 跨端一致性检查归构建各端产物的集成步骤，勿下沉单端测试段                                                      |
 | LL-048 | ci         | 跨平台步骤用 bash 子 shell 语义须钉 `shell: bash`（Win 默认 PS）                                              |
-| LL-050 | typescript | 入口全下沉 core 后 glue 须 `extern crate netwave` 强制链接                                                    |
 | LL-051 | typescript | napi 跨端整数返回用 u32，usize→bigint 破坏三端类型平价                                                        |
 | LL-052 | core       | 泛化表≠泛化分发：wasm 导出恒单条 `call`，加方法只改资源 match                                                 |
 | LL-057 | core       | `--fail-under-lines` 读 report 恒差，100% 闸门读 codecov.json                                                 |
 | LL-061 | workflow   | openspec apply 连续跑完不等催，仅真阻塞才停                                                                   |
-| LL-062 | core       | worker 内无 `window`，wasm 取全局走 `js_sys::global()` 转 scope                                               |
 | LL-064 | workflow   | 迁移/推迟只推实施，契约措辞必须与终裁同步，禁抄已废弃旧契约                                                   |
 | LL-065 | workflow   | 活文档指针先指 delta 路径，sync/archive 时改指主 spec 链接                                                    |
 | LL-066 | workflow   | rustup 无 GitHub Releases，查最新版用 tags API                                                                |
@@ -85,3 +83,4 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-119 | workflow   | 交付/全绿声明须当场给可复跑命令背书，跑不出即写未实施：禁凭空声明                                             |
 | LL-121 | docs       | 散文抄机器拥有的清单（锚点枚举/覆盖率范围/报告清单）必漂移，只留指向真相源的指针不抄枚举                      |
 | LL-122 | workflow   | openspec delta 不能删/改 Scenario（omits/present-in-both），此类改动走 sync 直改主 spec，改前 grep 锚点零入链 |
+| LL-123 | typescript | wasm32 stable 下 panic 不可 catch，注册表对 core 调用 MUST take-out（先取出再调），存活有界禁写无限           |

@@ -90,4 +90,4 @@
 
 ## 机器化判定
 
-无。
+- LL-123：`cargo test -p netwave-browser`（take-out 注册表的 panic 存活测试，经 `pnpm test:rs` 执行）
