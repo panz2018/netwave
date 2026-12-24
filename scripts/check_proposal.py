@@ -802,7 +802,11 @@ def check_machine_judgment(change_dir):
         if m:
             entries[m.group(1).strip()] = m.group(2)
     if not additions:
+        # Empty additions also means "additions already committed" (see
+        # _ledger_added_entries): entry lines from that run must not be erased.
         if any("无" in ln for ln in body if ln.strip()):
+            return []
+        if any(MJ_LINE.match(ln.strip()) for ln in body):
             return []
         return [
             f"{rel}: section '## {MACHINE_SECTION}' must state 无 when the change adds no rules"

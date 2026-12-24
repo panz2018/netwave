@@ -954,6 +954,24 @@ def test_machine_judgment_existing_script_passes(tmp_path, monkeypatch) -> None:
     assert check_proposal.check_machine_judgment(change) == []
 
 
+def test_machine_judgment_committed_entry_lines_survive(tmp_path, monkeypatch) -> None:
+    """After the ledger entry is committed it leaves the working diff, so
+    additions is empty; the entry line graded in that earlier run must stay
+    and must not be forced back to 无."""
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n- LL-123：`pnpm check:md`\n", [])
+    assert check_proposal.check_machine_judgment(change) == []
+
+
+def test_machine_judgment_empty_section_without_additions_still_needs_wu(
+    tmp_path, monkeypatch
+) -> None:
+    _mj_env(tmp_path, monkeypatch, [])
+    change = _mj_change(tmp_path, "\n## 机器化判定\n\n", [])
+    errs = check_proposal.check_machine_judgment(change)
+    assert any("无" in e for e in errs)
+
+
 def test_machine_judgment_scripts_py_passes(tmp_path, monkeypatch) -> None:
     _mj_env(tmp_path, monkeypatch, [])
     change = _mj_change(
