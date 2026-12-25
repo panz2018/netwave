@@ -1,0 +1,143 @@
+# Proposal
+
+## Why
+
+现状 IO 链在每个入口/出口都物化一整个全文副本：`from_bytes` 先把字节解码成
+String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` 拼出完整
+字符串再落盘（再 +1.3GB），解析与格式化全程单线程。十三轮实测（
+`Plan/性能研究十三轮交接.md`）证明：把两条链各塌缩为一个私有引擎后，整链
+9.70s→0.49s（19.8×）、私有内存 4.1×，且全部改造逐位等可证。公开六动词
+（`from_text`/`from_bytes`/`from_file`/`to_text`/`to_bytes`/`to_file`）名字与
+语义全部保留，用户无需学习新接口。
+
+## What Changes
+
+- core 输入链塌缩为私有字节引擎 `parse_body(&[u8])`：`from_file` 用 `mmap`
+  直喂（不再经 `from_bytes`→`from_text` 的全文解码副本）；`from_bytes` 对
+  UTF-8 只校验不转码；`from_text` 变 `as_bytes` 薄包装。引擎 = 行感知两遍法
+  （SIMD 数行 + `MaybeUninit` 并行填充）+ stride 断言违例回退 token 流解析器
+  （"行≠数据块"契约不破）。
+- 乱序文件回退不再全量拷贝重排：f64 全序 key 并行基数排序 + 原位循环置换
+  （实测 589ms/40MB，现状 815ms/1.17GB）；升序快路径整步跳过。
+- core 输出链塌缩为私有引擎 `write_body<W: io::Write>`：窃取并行 + `ryu`
+  格式化（MUST 用 `format`，非 `format_finite`）+ 背压 + 乱序重排；
+  `to_file` = File sink 流式直写（导出峰值 1.36GB→90MB 窗口），
+  `to_text`/`to_bytes` = Vec sink 薄包装。导出 `parameter`≠S 时域变换融进
+  worker（栈上变换，文件→文件换域零中间缓冲，实测链 4.8s/4.8GB→~0.9s）。
+- 线程数一律 `std::thread::available_parallelism()`（min(affinity, cgroup)），
+  8k 频点阈值以下走单线程；`std::thread::scope` 现开现收，无线程池。
+- 错误语义：新增 `TouchstoneError::Io`（修正 IO 错误塞 `Syntax` 的语义错位）
+  与 `MemoryBudgetExceeded`（浏览器内存守卫）；流式写失败经 RAII 关闭句柄
+  （失败后可立即重写/删除同路径）。
+- python：`from_text`/`to_text`/`to_bytes` 补 `py.detach`；`from_bytes` 对
+  不可变 `bytes` 零拷贝借用（`bytearray`/`memoryview` 维持拷贝，防释放 GIL
+  期间他线程写 buffer 静默错数）。
+- node：`fromText`/`fromBytes`/`toText`/`toBytes` 与 `z`/`y`/`g`/`h` getter
+  全部转 AsyncTask（**BREAKING**：JS 侧同步返回变 Promise；用户已授权
+  "允许同步改异步，不需要考虑兼容"）。
+- browser：`fromFile`/`fromUrl` 改流式喂块（`File.stream()`/fetch 逐块
+  count+fill，消费即释放，峰值 = s 本体 + 窗口）；内存守卫精确制（native
+  pass-1 分配前查、浏览器逐块累计查），wasm32 s 预算 2.5GiB config 常数，
+  超限报 `MemoryBudgetExceeded`；解析 worker 池按行区间 transfer 传段并行
+  （弃 SharedArrayBuffer，旧稿改判——SAB 绑死 COOP/COEP 部署门槛）；新增
+  浏览器独有动词 `toWritable`（TS 泵 + core 既有块函数出口，真流式导出到
+  WritableStream）；进度回调只住 TS glue。
+- 依赖净增：`ryu` + `memmap2` + `memchr`（core，native feature 门控 mmap）。
+
+## Capabilities
+
+### New Capabilities
+
+（无）
+
+### Modified Capabilities
+
+- `project-governance`：铁律八 MODIFIED——worker 池并行解析下"常驻 worker
+  唯一 wasm 宿主"改为"常驻主 worker + 解析期临时 worker，数据仅经显式
+  transfer 移动"；铁律十二 MODIFIED——动词集合允许浏览器独有成员
+  （`toWritable`，平台能力所致，非别名）。
+
+## Impact
+
+- **代码**：`core/src/touchstone.rs` 及同族模块（双私有引擎、错误变体、
+  radix 回退）、`python/src/lib.rs`、`node/src/lib.rs`、
+  `browser/src/touchstone_glue.rs`、`browser/src/index.browser.ts`、
+  `browser/src/netwave.worker.ts`。
+- **闸门**：`scripts/check_verbs.py` 动词集加 `toWritable` 并允许浏览器独有
+  成员；`scripts/check_comments.py` 等不动。
+- **测试**：core 新增并行=串行逐字节等、脏语料（CRLF/隔行注释/tab）、乱序
+  radix 回退、非有限值往返、写失败句柄可重用测试；四端各补对应回归；
+  `pnpm test:cross` 四端对拍。
+- **生成物**：`.pyi`/`.d.mts` 构建重生成，不手改。
+- **受影响铁律**：铁律二（red 先于 green）、铁律六（native 底线只会更松，
+  浏览器定标回写不在本 change）、铁律八（MODIFIED）、铁律十一（绑定薄壳——
+  泵与池调度属 worker 协议层非业务逻辑，见 design）、铁律十二（MODIFIED）、
+  铁律十四（覆盖率不牺牲性能路径）。
+
+## Non-goals
+
+- 不改六个公开动词的名字与 Rust/Python 签名（node 转 async 除外，已授权）。
+- 不做 wasm64/memory64（工具链未熟：rust Tier 3、wasm-bindgen 无支持；
+  预算常数留升级口）。
+- 不做浏览器真浏览器性能定标与铁律六 wasm 段回写（归性能定标批）。
+- 不做 python Ctrl-C 中断 Rust 计算、内存上限自适应、native 进度回调
+  （写 Plan 缓办清单）。
+- 不改 oracle 答卷布局与容差 manifest。
+
+## Prior art
+
+- scikit-rf `network.py` 的 `Network(file=...)` 单入口鸭子类型（本 change
+  不采纳改名，维持 from__/to__ 家族——见已定裁决）；numpy/pyarrow 的
+  "调用期间不得改动 buffer" 零拷贝契约（python `bytes` 借用采用其惯例）。
+- ryu（`https://github.com/dtolnay/ryu`）最短往返格式化；memchr SIMD 数行；
+  radix sort + cycle-leader 置换为排序置换标准做法（本仓实测
+  `/tmp/nw-sort` 与 std 序全等）。
+- Memory64 支持面实证：MDN `webassembly/memory64.json`（Chrome 133/
+  Firefox 134/Safari 27.3）；rust `wasm64-unknown-unknown` Tier 3
+  （`src/doc/rustc/src/platform-support/wasm64-unknown-unknown.md`）。
+
+## 专家增补
+
+- 非有限值往返：`ryu::Buffer::format` 对 `inf`/`-inf`/`NaN` 输出与 std
+  `format!` 逐字符同（实测），`format_finite` 遇非有限值 panic——生产 MUST
+  用 `format`；`-0.0` 字面量变更（`"-0"`→`"-0.0"`）入断言改写清单。
+- "行≠数据块"是 `core/src/touchstone.rs` 明文契约：行感知快路径 MUST 带
+  stride 断言，违例整文件回退 token 流解析器（永久保留，罕见路径保正确不
+  保速度）。
+- mmap 边界：空文件 `Mmap::map` 报错→0 字节走空切片路径；解析完立即 drop
+  mmap；SIGBUS（解析中被截断）与 NFS 卡顿记已知限制入 lessons-learned。
+- MA/DB 语料 `from_polar`（sincos）实测非瓶颈（70M 对串行 41ms/并行 7ms），
+  留在 `fill_rows` 内逐行做，行间独立天然确定。
+- python 零拷贝借用 MUST 持 `Py<PyBytes>` 引用保生命周期、释放 GIL 后只读
+  不可变对象指针——`bytearray`/`memoryview` 一律先拷，杜绝数据竞争窗口。
+
+## 已定裁决
+
+- `parse_body`：输入链塌缩为私有字节引擎，`from_file` mmap 直喂、
+  `from_bytes` UTF-8 只校验不转码、`from_text` 薄包装。
+- `write_body`：输出链塌缩为私有泛型 sink 引擎，`to_file` 流式直写、
+  `to_text`/`to_bytes` Vec sink 薄包装；曾拟公开的 `write_to` 即此私有引擎，
+  不公开。
+- `mmap`：native `from_file` 用 memmap2；解析完即 drop；空文件走空切片。
+- `ryu`：格式化全面替换 std，MUST 用 `format` 非 `format_finite`；接受字面量
+  变更并改写硬编码断言。
+- `line-aware-parse`：行感知两遍法 + stride 断言，违例回退 token 流解析器。
+- `radix-sort-fallback`：乱序回退 = f64 全序 key 并行基数排序 + 原位循环置换。
+- `fused-transform`：导出 parameter≠S 时域变换融进格式化 worker，零中间域缓冲。
+- `available_parallelism`：线程数纯硬件派生，四平台口径统一，禁固定值；
+  8k 频点阈值以下单线程；scope 现开现收无池。
+- `TouchstoneError::Io`：新增 IO 错误变体（context + source），修正塞
+  `Syntax` 的语义错位。
+- `MemoryBudgetExceeded`：新增内存守卫错误变体，报错带精确点数与预算。
+- `handle-close-on-error`：流式写失败 MUST 关闭句柄（RAII Drop），测试矩阵
+  加"写失败后立即重写/删除同路径成功"。
+- `py.detach`：python `from_text`/`to_text`/`to_bytes` 补释放 GIL；
+  `bytes` 零拷贝借用、可变 buffer 拷贝。
+- `AsyncTask`：node 四动词 + z/y/g/h getter 全转异步（BREAKING，已授权）。
+- `stream-chunk-load`：浏览器 `fromFile`/`fromUrl` 流式喂块，消费即释放。
+- `budget-2.5GiB`：wasm32 s 本体预算常数（config 一处定义），超限报
+  `MemoryBudgetExceeded`；wasm64 成熟后调常数。
+- `transfer-pool`：浏览器解析 worker 池按行区间 transfer 传段并行，弃
+  SharedArrayBuffer（旧稿改判）。
+- `toWritable`：浏览器独有真流式导出动词（TS 泵 + core 既有块函数出口），
+  `check_verbs.py` 加浏览器独有豁免。
