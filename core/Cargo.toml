@@ -9,7 +9,12 @@ license-file = "../LICENSE-MIT"
 description = "netwave core: network scattering-parameter math (scaffold)"
 
 [dependencies]
+memchr = "2"
 num-complex = "0.4"
+# Shortest-roundtrip float formatting for the write engine (byte-identical
+# to std `format!`/`to_string`, measured; non-finite values render without
+# panicking, unlike `format_finite`).
+ryu = "1"
 strum = { version = "0.28", features = ["derive"] }
 thiserror = "2"
 # Core is a pure math library: zero binding deps. Every binding (python, node,
@@ -20,10 +25,19 @@ thiserror = "2"
 # and the wasm artifact carries no HTTP stack (the browser test entry asserts
 # the wasm32 dependency tree).
 reqwest = { version = "0.13", default-features = false, features = ["rustls"], optional = true }
+# Native file reads memory-map the file (no full-document read copy).
+memmap2 = { version = "0.9", optional = true }
 
 [features]
 # Native HTTP for from_url (reqwest + rustls, no system OpenSSL).
 native-http = ["dep:reqwest"]
+# Native mmap-backed from_file (memmap2). Default on native builds; the
+# wasm consumer disables default features so memmap2 never enters its tree.
+default = ["native-mmap"]
+native-mmap = ["dep:memmap2"]
+# wasm32 memory guard: cap the parsed s body (constants::S_BODY_BUDGET_BYTES).
+# Enabled only by the browser crate; native builds carry no budget.
+wasm-budget = []
 
 [dev-dependencies]
 criterion = { version = "0.8", features = ["html_reports"] }

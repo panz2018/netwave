@@ -192,10 +192,29 @@ where
     T::from_str(s).map_err(|e| Error::from_reason(e.to_string()))
 }
 
+/// Bytes argument copied at the FFI boundary: `FromNapiValue` runs on the JS
+/// thread before the `AsyncTask` dispatches, so the worker thread reads a
+/// private copy and never touches live JS memory (a borrowed `Uint8Array`
+/// handed to an async fn races JS writes — proven against napi 3.18).
+/// `#[napi(ts_arg_type = "Uint8Array")]` keeps the d.ts spelling unchanged.
+pub struct CopiedBytes(Vec<u8>);
+
+impl FromNapiValue for CopiedBytes {
+    /// # Safety
+    /// `env`/`val` follow the `FromNapiValue` contract (a live env and a JS
+    /// value); the copy is taken immediately, no handle is retained.
+    unsafe fn from_napi_value(env: sys::napi_env, val: sys::napi_value) -> Result<Self> {
+        let view = unsafe { Uint8Array::from_napi_value(env, val)? };
+        Ok(CopiedBytes(view.as_ref().to_vec()))
+    }
+}
+
 /// napi binding for the core `Touchstone`: construction IS parsing; the
 /// factories `fromText`/`fromFile`/`fromUrl` and the pure-data constructor
-/// return a validated object or throw quoting the offending input. I/O
-/// verbs (`fromFile`/`toFile`/`fromUrl`) are async (napi AsyncTask).
+/// return a validated object or throw quoting the offending input. Every
+/// compute verb (`fromText`/`fromBytes`/`toText`/`toBytes`, the `z`/`y`/`g`/`h`
+/// getters, and the I/O verbs) is async (napi AsyncTask): heavy math never
+/// runs on the event-loop thread.
 #[napi(js_name = "Touchstone")]
 pub struct Touchstone(CoreTouchstone, bool);
 
@@ -241,24 +260,31 @@ impl Touchstone {
         .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Parse Touchstone text. `nports` explicit, else inferred from the
+    /// Parse Touchstone text (async AsyncTask; the parse runs off the
+    /// event-loop thread). `nports` explicit, else inferred from the
     /// `path` filename grammar; `path`'s stem becomes `name`.
     #[napi(factory)]
-    pub fn from_text(text: String, nports: Option<u32>, path: Option<String>) -> Result<Self> {
+    pub async fn from_text(
+        text: String,
+        nports: Option<u32>,
+        path: Option<String>,
+    ) -> Result<Self> {
         CoreTouchstone::from_text(&text, nports.map(|n| n as usize), path.as_deref())
             .map(|t| Touchstone(t, false))
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Parse raw bytes. `encoding` whitelists `"UTF-8"` and `"ISO-8859-1"`
+    /// Parse raw bytes (async AsyncTask; the bytes are copied at the
+    /// boundary, so a later JS write to the source buffer cannot corrupt the
+    /// parse). `encoding` whitelists `"UTF-8"` and `"ISO-8859-1"`
     /// (case/hyphen-insensitive aliases `utf8`/`latin1`/`latin-1`/
     /// `iso88591`); omit it to guess: strict UTF-8 (BOM stripped) first,
     /// falling back to ISO-8859-1. An explicit `encoding` is an instruction
     /// — decode failures throw, never silently switch encoding. `bytes`
     /// crosses as a `Uint8Array` (a Node `Buffer` is one).
     #[napi(factory, js_name = "fromBytes")]
-    pub fn from_bytes(
-        bytes: Uint8Array,
+    pub async fn from_bytes(
+        #[napi(ts_arg_type = "Uint8Array")] bytes: CopiedBytes,
         nports: Option<u32>,
         path: Option<String>,
         encoding: Option<String>,
@@ -267,7 +293,7 @@ impl Touchstone {
             Some(s) => Some(resolve_ts_kw::<netwave::touchstone::TouchstoneEncoding>(s)?),
             None => None,
         };
-        CoreTouchstone::from_bytes(&bytes, nports.map(|n| n as usize), path.as_deref(), enc)
+        CoreTouchstone::from_bytes(&bytes.0, nports.map(|n| n as usize), path.as_deref(), enc)
             .map(|t| Touchstone(t, false))
             .map_err(|e| Error::from_reason(e.to_string()))
     }
@@ -335,30 +361,31 @@ impl Touchstone {
         Ok(buf)
     }
 
-    /// Z domain, computed fresh (flat interleaved re/im).
+    /// Z domain, computed fresh (flat interleaved re/im) on the AsyncTask
+    /// pool; JS reads it as `await ts.z`.
     #[napi(getter, js_name = "z")]
-    pub fn get_z(&self) -> Result<Float64Array> {
+    pub async fn get_z(&self) -> Result<Float64Array> {
         Ok(Float64Array::from(self.core()?.z()))
     }
 
-    /// Y domain, computed fresh.
+    /// Y domain, computed fresh off the event-loop thread.
     #[napi(getter, js_name = "y")]
-    pub fn get_y(&self) -> Result<Float64Array> {
+    pub async fn get_y(&self) -> Result<Float64Array> {
         Ok(Float64Array::from(self.core()?.y()))
     }
 
-    /// G domain (2-port only), computed fresh.
+    /// G domain (2-port only), computed fresh off the event-loop thread.
     #[napi(getter, js_name = "g")]
-    pub fn get_g(&self) -> Result<Float64Array> {
+    pub async fn get_g(&self) -> Result<Float64Array> {
         self.core()?
             .g()
             .map(Float64Array::from)
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// H domain (2-port only), computed fresh.
+    /// H domain (2-port only), computed fresh off the event-loop thread.
     #[napi(getter, js_name = "h")]
-    pub fn get_h(&self) -> Result<Float64Array> {
+    pub async fn get_h(&self) -> Result<Float64Array> {
         self.core()?
             .h()
             .map(Float64Array::from)
@@ -453,9 +480,10 @@ impl Touchstone {
     }
 
     /// Render Touchstone text in `parameter`/`format` (shortest-roundtrip
-    /// numbers; `#` line uses the stored version).
+    /// numbers; `#` line uses the stored version). Async AsyncTask: the
+    /// render runs off the event-loop thread.
     #[napi]
-    pub fn to_text(&self, parameter: String, format: String) -> Result<String> {
+    pub async fn to_text(&self, parameter: String, format: String) -> Result<String> {
         let p = resolve_ts_kw(&parameter)?;
         let f = resolve_ts_kw(&format)?;
         self.core()?
@@ -463,12 +491,12 @@ impl Touchstone {
             .map_err(|e| Error::from_reason(e.to_string()))
     }
 
-    /// Render and encode to bytes (`Uint8Array`; Node hands back a
-    /// `Buffer`, which is a `Uint8Array`). `encoding` whitelists `"UTF-8"`
-    /// and `"ISO-8859-1"` (same aliases as `fromBytes`); default UTF-8.
-    /// Chars beyond U+00FF throw under latin-1 instead of truncating.
+    /// Render and encode to bytes (async AsyncTask; `Uint8Array`; Node hands
+    /// back a `Buffer`, which is a `Uint8Array`). `encoding` whitelists
+    /// `"UTF-8"` and `"ISO-8859-1"` (same aliases as `fromBytes`); default
+    /// UTF-8. Chars beyond U+00FF throw under latin-1 instead of truncating.
     #[napi(js_name = "toBytes")]
-    pub fn to_bytes(
+    pub async fn to_bytes(
         &self,
         parameter: String,
         format: String,

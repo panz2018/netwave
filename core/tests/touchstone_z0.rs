@@ -90,7 +90,10 @@ fn to_text_writes_current_z0() {
     let out = ts
         .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
         .unwrap();
-    assert!(out.contains("R 25\n"), "option line carries new z0: {out}");
+    assert!(
+        out.contains("R 25.0\n"),
+        "option line carries new z0: {out}"
+    );
     assert_eq!(ts.version(), "1.0");
 }
 
@@ -102,7 +105,7 @@ fn to_text_writes_per_port_r_when_z0_differs() {
         .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
         .unwrap();
     assert!(
-        out.contains("R 50 45\n"),
+        out.contains("R 50.0 45.0\n"),
         "option line keeps both R values: {out}"
     );
     assert_eq!(ts.version(), "1.1");

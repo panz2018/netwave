@@ -15,7 +15,9 @@ crate-type = ["cdylib"]
 [dependencies]
 # Core is a pure math library: zero features, no wasm/binding deps. The browser
 # crate owns all wasm glue (fetch, dispatch, handle table) and the HTTP path.
-netwave = { path = "../core" }
+# Default features are off so the native mmap backend stays out of the wasm
+# tree; wasm-budget turns on the 2.5 GiB s-body guard (linear memory ceiling).
+netwave = { path = "../core", default-features = false, features = ["wasm-budget"] }
 js-sys = { version = "0.3", features = ["std"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"

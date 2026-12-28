@@ -139,7 +139,8 @@ impl FromStr for TouchstoneEncoding {
 ///
 /// Every variant carries the offending input verbatim so every binding
 /// surface can quote it in its raised message (Python ValueError / JS Error).
-#[derive(Debug, Clone, PartialEq, thiserror::Error)]
+/// No `Clone`/`PartialEq`: [`TouchstoneError::Io`] holds an `io::Error`.
+#[derive(Debug, thiserror::Error)]
 pub enum TouchstoneError {
     /// Two data rows share the same frequency point — a genuine ambiguity.
     #[error("duplicate frequency point: {f}")]
@@ -201,6 +202,28 @@ pub enum TouchstoneError {
         url: String,
         /// The transport/status failure, verbatim.
         reason: String,
+    },
+    /// A filesystem operation on a file boundary (`from_file` / `to_file`) failed.
+    #[error("IO error: {context}: {source}")]
+    Io {
+        /// What was attempted, with the path quoted.
+        context: String,
+        /// The OS error, verbatim.
+        #[source]
+        source: std::io::Error,
+    },
+    /// A parse would allocate an S body larger than the build's memory
+    /// budget. Fires only where a hard ceiling exists (wasm32 linear
+    /// memory); native builds carry no budget and never raise this.
+    #[error(
+        "{points} frequency points exceed the {budget_bytes}-byte memory budget: \
+         parse this file with the native (python/node) build instead"
+    )]
+    MemoryBudgetExceeded {
+        /// Data rows counted in pass 1 (the would-be point count).
+        points: usize,
+        /// The s-body byte budget the count would overflow.
+        budget_bytes: u64,
     },
     /// G/H parameters are defined only for 2-port networks.
     #[error("{domain} parameters are defined only for 2-port networks, got {nports} ports")]
@@ -362,6 +385,273 @@ impl Z0 {
     }
 }
 
+/// The byte view feeding [`Touchstone::parse_body`]: data rows are pure
+/// ASCII and parse at the byte layer; only comments decode.
+enum ByteSource<'a> {
+    /// Valid UTF-8 bytes (from `&str`, or from `&[u8]` after validation).
+    Utf8(&'a [u8]),
+    /// Raw bytes to render as ISO-8859-1 (byte↔U+0000–U+00FF bijection).
+    Latin1(&'a [u8]),
+}
+
+impl<'a> ByteSource<'a> {
+    fn bytes(&self) -> &'a [u8] {
+        match self {
+            Self::Utf8(b) | Self::Latin1(b) => b,
+        }
+    }
+
+    /// Decode the whole document — only the fallback parser needs this.
+    fn decode(&self) -> String {
+        match self {
+            Self::Utf8(b) => String::from_utf8_lossy(b).into_owned(),
+            Self::Latin1(b) => b.iter().map(|b| *b as char).collect(),
+        }
+    }
+
+    /// Join the `!` comment bodies with `\n`, decoding per the source encoding.
+    fn join_comments(&self, ranges: &[(usize, usize)]) -> String {
+        let mut out = String::new();
+        for (i, &(lo, hi)) in ranges.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            let text = match self {
+                Self::Utf8(_) => String::from_utf8_lossy(&self.bytes()[lo..hi]).into_owned(),
+                Self::Latin1(_) => self.bytes()[lo..hi].iter().map(|b| *b as char).collect(),
+            };
+            out.push_str(text.trim());
+        }
+        out
+    }
+}
+
+/// Pass-1 scan state for [`Touchstone::parse_body`].
+#[derive(Default)]
+struct Scan {
+    /// The first `#` option line (later ones are skipped whole).
+    option: Option<OptionLine>,
+    /// Byte ranges of `!` comment bodies (text after `!`, trimmed).
+    comments: Vec<(usize, usize)>,
+    /// Byte offset of each data row's first token.
+    rows: Vec<usize>,
+    /// A data row violated the one-block-per-row stride assumption.
+    fallback: bool,
+}
+
+impl Scan {
+    /// Classify every line of `bytes`; a data row must hold exactly `stride`
+    /// ASCII tokens, else `fallback` stops the scan.
+    fn lines(&mut self, bytes: &[u8], stride: usize) {
+        let mut start = 0usize;
+        while start <= bytes.len() {
+            let end = memchr::memchr(b'\n', &bytes[start..])
+                .map(|i| start + i)
+                .unwrap_or(bytes.len());
+            let raw = &bytes[start..end];
+            start = end + 1;
+            let line = trim_ascii(raw);
+            if line.is_empty() {
+                continue;
+            }
+            match line[0] {
+                b'!' => {
+                    let body = trim_ascii(&line[1..]);
+                    let lo = body.as_ptr() as usize - bytes.as_ptr() as usize;
+                    self.comments.push((lo, lo + body.len()));
+                }
+                b'#' if self.option.is_none() => match Self::option_line(&line[1..]) {
+                    Ok(o) => self.option = Some(o),
+                    Err(()) => {
+                        self.fallback = true;
+                        return;
+                    }
+                },
+                b'#' => {}
+                _ => {
+                    if Self::row_tokens(line) != stride {
+                        self.fallback = true;
+                        return;
+                    }
+                    self.rows
+                        .push(line.as_ptr() as usize - bytes.as_ptr() as usize);
+                }
+            }
+        }
+    }
+
+    /// Count ASCII whitespace-separated tokens on a data row; a byte ≥ 0x80
+    /// returns `usize::MAX` (a violation).
+    fn row_tokens(line: &[u8]) -> usize {
+        if !line.iter().all(u8::is_ascii) {
+            return usize::MAX;
+        }
+        let mut n = 0usize;
+        let mut in_token = false;
+        for &b in line {
+            if b.is_ascii_whitespace() {
+                in_token = false;
+            } else if !in_token {
+                in_token = true;
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Parse a `#` option line from bytes; failure is a fallback marker.
+    fn option_line(line: &[u8]) -> Result<OptionLine, ()> {
+        let text = std::str::from_utf8(line).map_err(|_| ())?;
+        Touchstone::parse_option_line(text).map_err(|_| ())
+    }
+}
+
+/// Trim ASCII whitespace from both ends of a byte slice.
+fn trim_ascii(b: &[u8]) -> &[u8] {
+    let start = b
+        .iter()
+        .position(|c| !c.is_ascii_whitespace())
+        .unwrap_or(b.len());
+    let end = b
+        .iter()
+        .rposition(|c| !c.is_ascii_whitespace())
+        .map_or(start, |e| e + 1);
+    &b[start.min(end)..end]
+}
+
+/// The data row starting at byte `start` (up to, excluding `\n`).
+fn line_at(bytes: &[u8], start: usize) -> &[u8] {
+    let end = memchr::memchr(b'\n', &bytes[start..])
+        .map(|i| start + i)
+        .unwrap_or(bytes.len());
+    trim_ascii(&bytes[start..end])
+}
+
+/// Parse one data row (trimmed, pure ASCII, `stride` tokens) into the
+/// frequency slot and interleaved S block; errors quote the offending token.
+fn fill_one_row(
+    line: &[u8],
+    format: TouchstoneFormat,
+    f_out: &mut std::mem::MaybeUninit<f64>,
+    s_out: &mut [std::mem::MaybeUninit<f64>],
+) -> Result<(), String> {
+    let mut i = 0usize;
+    let mut freq = 0f64;
+    let mut pairs = [0f64; 2];
+    for tok in line.split(|b| b.is_ascii_whitespace()) {
+        if tok.is_empty() {
+            continue;
+        }
+        // The scan guarantees pure ASCII; a non-UTF-8 slice is impossible.
+        let text =
+            std::str::from_utf8(tok).map_err(|_| String::from_utf8_lossy(tok).into_owned())?;
+        let Ok(v) = text.parse::<f64>() else {
+            return Err(text.to_owned());
+        };
+        if i == 0 {
+            freq = v;
+        } else {
+            pairs[(i - 1) % 2] = v;
+            if i.is_multiple_of(2) {
+                let k = (i - 2) / 2;
+                let c = pair_to_complex(pairs[0], pairs[1], format);
+                s_out[k * 2].write(c.re);
+                s_out[k * 2 + 1].write(c.im);
+            }
+        }
+        i += 1;
+    }
+    // Touchstone v1.x 2-port files use N11, N21, N12, N22 column order;
+    // swap off-diagonals to keep storage row-major.
+    if s_out.len() == 8 {
+        s_out.swap(2, 4);
+        s_out.swap(3, 5);
+    }
+    f_out.write(freq);
+    Ok(())
+}
+
+/// One (a, b) value pair in `format` → complex number. Shared by the
+/// byte-layer fast path and [`Touchstone::parse_data_line`].
+fn pair_to_complex(a: f64, b: f64, format: TouchstoneFormat) -> num_complex::Complex64 {
+    match format {
+        TouchstoneFormat::RI => num_complex::Complex64::new(a, b),
+        TouchstoneFormat::MA => num_complex::Complex64::from_polar(a, b.to_radians()),
+        TouchstoneFormat::DB => {
+            num_complex::Complex64::from_polar(10f64.powf(a / 20.0), b.to_radians())
+        }
+    }
+}
+
+/// Total-order key for f64: monotone under `total_cmp` (negative bits
+/// flipped, positive sign bit set), so LSD radix on these keys reproduces
+/// `sort_by(total_cmp)` exactly — NaN edges and -0.0 < +0.0 included.
+fn sort_key(v: f64) -> u64 {
+    let b = v.to_bits();
+    if b >> 63 == 1 { !b } else { b | (1 << 63) }
+}
+
+/// A `Cell` shared across scoped threads. Sound only when every write hits
+/// a slot no other thread touches (the radix scatter's disjoint
+/// (thread, digit) output ranges).
+struct SyncCell<T>(std::cell::Cell<T>);
+// SAFETY: callers guarantee pairwise-disjoint writes per slot.
+unsafe impl<T: Copy> Sync for SyncCell<T> {}
+
+impl<T: Copy> SyncCell<T> {
+    fn new(v: T) -> Self {
+        Self(std::cell::Cell::new(v))
+    }
+    fn get(&self) -> T {
+        self.0.get()
+    }
+    fn set(&self, v: T) {
+        self.0.set(v);
+    }
+}
+
+/// Worker count for parallel parse passes: 1 below the spawn threshold
+/// (8k points), else hardware parallelism capped so each worker gets at
+/// least 1024 rows. Single-CPU and wasm builds report 1 and run inline —
+/// no thread is spawned there.
+fn parse_workers(n: usize) -> usize {
+    if n < 8192 {
+        return 1;
+    }
+    std::thread::available_parallelism()
+        .map(|n| n.get())
+        .unwrap_or(1)
+        .min(n.div_ceil(1024))
+}
+
+thread_local! {
+    // Fast/fallback path witnesses `(fast, fallback)` per thread — test-only
+    // observability of which parse path a document took.
+    static PARSE_PATH: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// Per-request render context shared across write workers (all fields Copy).
+#[derive(Clone, Copy)]
+struct RowCtx<'a> {
+    parameter: TouchstoneParameter,
+    format: TouchstoneFormat,
+    n: usize,
+    z0: &'a Z0,
+}
+
+/// Per-worker render buffers: the ryu scratch, the chunk output, and the
+/// one-row domain scratch reused across rows.
+struct RowBuf<'a> {
+    ryu_buf: &'a mut ryu::Buffer,
+    out: &'a mut Vec<u8>,
+    scratch: &'a mut Vec<f64>,
+}
+
+/// Read the calling thread's parse-path counters: `(fast, fallback)`.
+pub fn parse_path_counters() -> (u64, u64) {
+    PARSE_PATH.with(|c| c.get())
+}
+
 impl Touchstone {
     /// Stride arithmetic shared by every `2×nports²` site: returns
     /// `(stride, block)` or `NportsTooLarge` on `usize` overflow.
@@ -379,10 +669,168 @@ impl Touchstone {
     /// Parse Touchstone text. `nports` is the explicit port count; when
     /// absent it is inferred from the `path` filename grammar (the name
     /// pipeline). `path`'s directory part is ignored; its stem becomes
-    /// [`Touchstone::name`].
+    /// [`Touchstone::name`]. A `&str` is valid UTF-8, so this borrows into
+    /// [`Touchstone::parse_body`].
     pub fn from_text(
         text: &str,
         nports: Option<usize>,
+        path: Option<&str>,
+    ) -> Result<Self, TouchstoneError> {
+        Self::parse_body(ByteSource::Utf8(text.as_bytes()), nports, path)
+    }
+
+    /// Byte-layer input engine: pass 1 scans lines, pass 2 fills f/s in
+    /// parallel. Non-stride rows fall back to [`Touchstone::parse_token_stream`].
+    fn parse_body(
+        src: ByteSource<'_>,
+        nports_arg: Option<usize>,
+        path: Option<&str>,
+    ) -> Result<Self, TouchstoneError> {
+        let bytes = src.bytes();
+        // A failed stride resolution (bad filename grammar, zero ports,
+        // overflow) forces the token-stream path — that parser owns error
+        // precedence (option-line errors before filename/port-count errors).
+        let stride = match nports_arg {
+            Some(n) if n > 0 => Self::stride_block(n, "").ok(),
+            None => {
+                let filename = path.map(Self::filename_from_path).unwrap_or_default();
+                match Self::nports_from_filename(&filename) {
+                    Ok(n) if n > 0 => Self::stride_block(n, "").ok(),
+                    _ => None,
+                }
+            }
+            Some(_) => None,
+        };
+        let (stride, block) = match stride {
+            Some(sb) => sb,
+            None => {
+                PARSE_PATH.with(|c| c.set((c.get().0, c.get().1 + 1)));
+                return Self::parse_token_stream(&src.decode(), nports_arg, path);
+            }
+        };
+        let mut scan = Scan::default();
+        scan.lines(bytes, stride);
+        if scan.option.is_none() || scan.fallback {
+            PARSE_PATH.with(|c| c.set((c.get().0, c.get().1 + 1)));
+            return Self::parse_token_stream(&src.decode(), nports_arg, path);
+        }
+        PARSE_PATH.with(|c| c.set((c.get().0 + 1, c.get().1)));
+        let option = scan.option.take().expect("option checked above");
+        // Memory guard: the pass-1 row count is checked against the build's
+        // s-body budget before any allocation (None on native = no guard).
+        if let Some(budget) = crate::constants::S_BODY_BUDGET_BYTES {
+            Self::check_budget(scan.rows.len(), block, budget)?;
+        }
+        // Data-token errors precede every structural error, so fill runs first.
+        let (mut f_raw, mut s) = Self::fill_rows(bytes, &scan.rows, block, option.format)?;
+        let nports = nports_arg.unwrap_or_else(|| {
+            Self::nports_from_filename(&path.map(Self::filename_from_path).unwrap_or_default())
+                .expect("stride resolved from the same grammar above")
+        });
+        let z0 = Z0::from_values(&option.r, nports)?;
+        let comments = src.join_comments(&scan.comments);
+        Self::assemble(
+            option, &mut f_raw, &mut s, nports, block, z0, path, comments,
+        )
+    }
+
+    /// Pass-1 guard: reject a row count whose s body (`rows × block × 8`
+    /// bytes) would exceed `budget_bytes`. Checked arithmetic: a product
+    /// that overflows any width is by definition over budget.
+    fn check_budget(rows: usize, block: usize, budget_bytes: u64) -> Result<(), TouchstoneError> {
+        let over = (rows as u128)
+            .checked_mul(block as u128)
+            .and_then(|r| r.checked_mul(8))
+            .is_none_or(|need| need > budget_bytes as u128);
+        if over {
+            return Err(TouchstoneError::MemoryBudgetExceeded {
+                points: rows,
+                budget_bytes,
+            });
+        }
+        Ok(())
+    }
+
+    /// Pass 2: fill f/s buffers in parallel row ranges; single worker inline.
+    fn fill_rows(
+        bytes: &[u8],
+        row_starts: &[usize],
+        block: usize,
+        format: TouchstoneFormat,
+    ) -> Result<(Vec<f64>, Vec<f64>), TouchstoneError> {
+        let nrows = row_starts.len();
+        if nrows == 0 {
+            return Ok((Vec::new(), Vec::new()));
+        }
+        let mut f_buf: Vec<f64> = Vec::with_capacity(nrows);
+        let mut s_buf: Vec<f64> = Vec::with_capacity(nrows * block);
+        let workers = parse_workers(nrows);
+        let rows_per = nrows.div_ceil(workers);
+        // (row index, offending token) per worker; the minimum row is the
+        // document-order first, matching the sequential parser's error.
+        let mut errors: Vec<(usize, String)> = Vec::new();
+        let f_cap = f_buf.spare_capacity_mut();
+        let s_cap = s_buf.spare_capacity_mut();
+        let fill_chunk = |lo: usize,
+                          fc: &mut [std::mem::MaybeUninit<f64>],
+                          sc_chunk: &mut [std::mem::MaybeUninit<f64>]|
+         -> Option<(usize, String)> {
+            let starts = &row_starts[lo..lo + fc.len()];
+            for (j, &start) in starts.iter().enumerate() {
+                let line = line_at(bytes, start);
+                if let Err(tok) = fill_one_row(
+                    line,
+                    format,
+                    &mut fc[j],
+                    &mut sc_chunk[j * block..(j + 1) * block],
+                ) {
+                    return Some((lo + j, tok));
+                }
+            }
+            None
+        };
+        if workers == 1 {
+            if let Some(e) = fill_chunk(0, f_cap, s_cap) {
+                errors.push(e);
+            }
+        } else {
+            std::thread::scope(|sc| {
+                let mut handles = Vec::new();
+                for (wi, (fc, sc_chunk)) in f_cap
+                    .chunks_mut(rows_per)
+                    .zip(s_cap.chunks_mut(rows_per * block))
+                    .enumerate()
+                {
+                    let lo = wi * rows_per;
+                    let h = sc.spawn(move || fill_chunk(lo, fc, sc_chunk));
+                    handles.push(h);
+                }
+                for h in handles {
+                    if let Some(e) = h.join().expect("parse worker panicked") {
+                        errors.push(e);
+                    }
+                }
+            });
+        }
+        if let Some((_, token)) = errors.into_iter().min_by_key(|(row, _)| *row) {
+            return Err(TouchstoneError::Syntax { token });
+        }
+        // SAFETY: every slot was written by `fill_one_row` (the error path
+        // above returns first), so the buffers are fully initialized.
+        unsafe {
+            f_buf.set_len(nrows);
+            s_buf.set_len(nrows * block);
+        }
+        Ok((f_buf, s_buf))
+    }
+
+    /// Token-stream fallback parser: the whole document as one token stream,
+    /// so a row may carry several blocks and a block may span rows. Error
+    /// precedence is the contract: every data token parses before any
+    /// structural error.
+    fn parse_token_stream(
+        text: &str,
+        nports_arg: Option<usize>,
         path: Option<&str>,
     ) -> Result<Self, TouchstoneError> {
         let mut comments: Vec<&str> = Vec::new();
@@ -418,7 +866,7 @@ impl Touchstone {
         // a malformed file and errors.
         let option = option.ok_or(TouchstoneError::MissingOptionLine)?;
         // No value cap: the stride divisibility check self-limits with data.
-        let (nports, source) = match nports {
+        let (nports, source) = match nports_arg {
             Some(n) => (n, String::new()),
             None => {
                 let filename = path.map(Self::filename_from_path).unwrap_or_default();
@@ -433,9 +881,7 @@ impl Touchstone {
             });
         }
         let (stride, block) = Self::stride_block(nports, &source)?;
-        // Lossless: `stride_block` bounds n below u32::MAX.
-        let nports = nports as u32;
-        let z0 = Z0::from_values(&option.r, nports as usize)?;
+        let z0 = Z0::from_values(&option.r, nports)?;
         if !tokens.len().is_multiple_of(stride) {
             return Err(TouchstoneError::StrideDivisibility {
                 len: tokens.len(),
@@ -449,14 +895,39 @@ impl Touchstone {
             f_raw.push(freq);
             s.extend_from_slice(&block_s);
         }
-        Self::sort_and_check_f(&mut f_raw, &mut s, block)?;
+        Self::assemble(
+            option,
+            &mut f_raw,
+            &mut s,
+            nports,
+            block,
+            z0,
+            path,
+            comments.join("\n"),
+        )
+    }
+
+    /// Shared construction tail of both parse paths: sort + duplicate check,
+    /// domain conversion to S, and the Hz master axis. `f_raw`/`s` are moved out.
+    #[allow(clippy::too_many_arguments)]
+    fn assemble(
+        option: OptionLine,
+        f_raw: &mut Vec<f64>,
+        s: &mut Vec<f64>,
+        nports: usize,
+        block: usize,
+        z0: Z0,
+        path: Option<&str>,
+        comments: String,
+    ) -> Result<Self, TouchstoneError> {
+        Self::sort_and_check_f(f_raw, s, block)?;
         // S is the stored domain: the parsed buffer is kept as-is (no
         // copy — the hot ingestion path); every other domain converts
         // through the shared helper.
         let s = if option.parameter == TouchstoneParameter::S {
-            s
+            std::mem::take(s)
         } else {
-            Self::convert_to_s(&s, option.parameter, nports as usize, &z0)?
+            Self::convert_to_s(s, option.parameter, nports, &z0)?
         };
         let name = path
             .map(|p| Self::name_from_filename(&Self::filename_from_path(p)))
@@ -464,65 +935,57 @@ impl Touchstone {
         Ok(Self {
             // from_f converts raw (in option.unit) to the Hz master axis and
             // keeps the unit as display metadata (write re-emits it).
-            frequency: crate::frequency::Frequency::from_f(f_raw, option.unit),
+            frequency: crate::frequency::Frequency::from_f(std::mem::take(f_raw), option.unit),
             s: Arc::new(s),
             z0,
-            nports,
+            // Lossless: `stride_block` bounds nports below u32::MAX.
+            nports: nports as u32,
             name,
-            comments: comments.join("\n"),
+            comments,
             parameter: option.parameter,
         })
     }
 
-    /// Decode bytes at the byte boundary into text (private: shared by the
-    /// guess path and the explicit path so both run the SAME implementation —
-    /// the "default vs explicit same result" contract).
-    ///
-    /// - `None` (guess): strict UTF-8 (BOM stripped first); on failure fall
-    ///   back to latin-1, which never fails.
-    /// - `Some(Utf8)`: instruction — strip BOM, strict UTF-8, failure is
-    ///   `EncodingDecode` (no silent latin-1 fallback).
-    /// - `Some(Iso88591)`: byte↔char one-to-one (U+0000–U+00FF), never
-    ///   fails, BOM NOT stripped (stripping belongs to the UTF-8 path).
-    fn decode_bytes(
-        bytes: &[u8],
-        encoding: Option<TouchstoneEncoding>,
-    ) -> Result<String, TouchstoneError> {
-        /// UTF-8 byte-order mark; stripped on every UTF-8 read path.
-        const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
-        match encoding {
-            None => match std::str::from_utf8(bytes.strip_prefix(BOM).unwrap_or(bytes)) {
-                Ok(s) => Ok(s.to_owned()),
-                // Not valid UTF-8: latin-1 over the ORIGINAL bytes (BOM
-                // stripping belongs to the UTF-8 path; a stream that fails
-                // UTF-8 keeps its leading EF BB BF as ï»¿, matching explicit
-                // latin-1 — default and explicit must agree).
-                Err(_) => Ok(bytes.iter().map(|b| *b as char).collect()),
-            },
-            Some(TouchstoneEncoding::Utf8) => {
-                std::str::from_utf8(bytes.strip_prefix(BOM).unwrap_or(bytes))
-                    .map(|s| s.to_owned())
-                    .map_err(|_| TouchstoneError::EncodingDecode {
-                        encoding: TouchstoneEncoding::Utf8.as_ref().to_owned(),
-                    })
-            }
-            Some(TouchstoneEncoding::Iso88591) => Ok(bytes.iter().map(|b| *b as char).collect()),
-        }
-    }
-
-    /// Parse Touchstone from raw bytes. Decoding follows the encoding
-    /// contract (whitelist `{UTF-8, ISO-8859-1}`; default = guess UTF-8 →
-    /// latin-1; explicit = instruction, no fallback) and then reuses
-    /// [`Touchstone::from_text`] — one parser, two entry points. `nports`
-    /// and `path` behave exactly as in `from_text`.
+    /// Parse Touchstone from raw bytes. The encoding contract (whitelist
+    /// `{UTF-8, ISO-8859-1}`; default = guess UTF-8 → latin-1; explicit =
+    /// instruction) decides the [`ByteSource`]; UTF-8 is only *validated*.
+    /// `nports` and `path` behave as in [`Touchstone::from_text`].
     pub fn from_bytes(
         bytes: &[u8],
         nports: Option<usize>,
         path: Option<&str>,
         encoding: Option<TouchstoneEncoding>,
     ) -> Result<Self, TouchstoneError> {
-        let text = Self::decode_bytes(bytes, encoding)?;
-        Self::from_text(&text, nports, path)
+        let src = Self::byte_source(bytes, encoding)?;
+        Self::parse_body(src, nports, path)
+    }
+
+    /// Apply the encoding contract to raw bytes and return the [`ByteSource`]
+    /// for [`Touchstone::parse_body`]. UTF-8 is only *validated*; latin-1
+    /// needs no validation.
+    fn byte_source(
+        bytes: &[u8],
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<ByteSource<'_>, TouchstoneError> {
+        /// UTF-8 byte-order mark; stripped on every UTF-8 read path.
+        const BOM: &[u8] = &[0xEF, 0xBB, 0xBF];
+        match encoding {
+            None => match std::str::from_utf8(bytes.strip_prefix(BOM).unwrap_or(bytes)) {
+                Ok(_) => Ok(ByteSource::Utf8(bytes.strip_prefix(BOM).unwrap_or(bytes))),
+                // Latin-1 over the ORIGINAL bytes: BOM stripping belongs to
+                // the UTF-8 path (default and explicit must agree).
+                Err(_) => Ok(ByteSource::Latin1(bytes)),
+            },
+            Some(TouchstoneEncoding::Utf8) => {
+                let body = bytes.strip_prefix(BOM).unwrap_or(bytes);
+                std::str::from_utf8(body).map_err(|_| TouchstoneError::EncodingDecode {
+                    encoding: TouchstoneEncoding::Utf8.as_ref().to_owned(),
+                })?;
+                Ok(ByteSource::Utf8(body))
+            }
+            // byte↔char bijection, never fails; BOM NOT stripped (UTF-8 path only).
+            Some(TouchstoneEncoding::Iso88591) => Ok(ByteSource::Latin1(bytes)),
+        }
     }
 
     /// Encode one char as ISO-8859-1 (the U+0000–U+00FF bijection). A char
@@ -541,11 +1004,9 @@ impl Touchstone {
         format: TouchstoneFormat,
         encoding: Option<TouchstoneEncoding>,
     ) -> Result<Vec<u8>, TouchstoneError> {
-        let text = self.to_text(parameter, format)?;
-        match encoding.unwrap_or(TouchstoneEncoding::Utf8) {
-            TouchstoneEncoding::Utf8 => Ok(text.into_bytes()),
-            TouchstoneEncoding::Iso88591 => text.chars().map(Self::encode_latin1).collect(),
-        }
+        let mut out = Vec::new();
+        self.write_body(parameter, format, encoding, &mut out)?;
+        Ok(out)
     }
 
     /// Fetch Touchstone bytes over HTTP and parse them via
@@ -693,43 +1154,163 @@ impl Touchstone {
         (freq, s)
     }
 
-    /// Sort frequency points ascending and permute their S blocks along with
-    /// them; a duplicate frequency is a genuine ambiguity and errors.
-    ///
-    /// Frequency boundaries are set by the stride, never by the frequency
-    /// order — so rejecting noise (stride divisibility) and accepting
-    /// shuffled data (sorting) never conflict.
-    /// `block` is the per-frequency S value count (`2×nports²`).
+    /// Sort ascending + permute S blocks; duplicate frequency errors.
+    /// Ascending axis skips reorder; otherwise radix + in-place cycle permutation.
     fn sort_and_check_f(
         f_hz: &mut [f64],
-        s: &mut Vec<f64>,
+        s: &mut [f64],
         block: usize,
     ) -> Result<(), TouchstoneError> {
+        if f_hz.len() >= 2 && !Self::axis_sorted(f_hz) {
+            let order = Self::radix_order(f_hz);
+            // Duplicates in sorted order: the first `==` pair is the
+            // smallest duplicate (total_cmp keeps ±0 adjacent, so `==`
+            // catches them; NaN never equals itself).
+            for w in order.windows(2) {
+                let (a, b) = (f_hz[w[0] as usize], f_hz[w[1] as usize]);
+                if a == b {
+                    return Err(TouchstoneError::DuplicateFrequency { f: a });
+                }
+            }
+            Self::permute_blocks(f_hz, s, block, &order);
+        }
+        Ok(())
+    }
+
+    /// True when the axis is strictly ascending with no duplicates — the
+    /// whole reorder step is then skipped. Scanned in parallel above the
+    /// spawn threshold.
+    fn axis_sorted(f_hz: &[f64]) -> bool {
         let n = f_hz.len();
-        // Detect duplicates before reordering (report the offending value).
-        let mut seen: Vec<(f64, usize)> = f_hz
+        let npairs = n - 1;
+        let clean = |i: usize| {
+            f_hz[i] != f_hz[i + 1] && f_hz[i].total_cmp(&f_hz[i + 1]) == std::cmp::Ordering::Less
+        };
+        let workers = parse_workers(n);
+        if workers == 1 {
+            return (0..npairs).all(clean);
+        }
+        let per = npairs.div_ceil(workers);
+        std::thread::scope(|sc| {
+            let hs: Vec<_> = (0..workers)
+                .map(|t| {
+                    sc.spawn(move || {
+                        let a = t * per;
+                        (a..(a + per).min(npairs)).all(clean)
+                    })
+                })
+                .collect();
+            hs.into_iter().all(|h| h.join().unwrap_or(false))
+        })
+    }
+
+    /// Ascending index order by [`sort_key`] (identical to a stable
+    /// `total_cmp` sort): parallel 4×16-bit LSD radix above the spawn
+    /// threshold, stable std sort below.
+    fn radix_order(f_hz: &[f64]) -> Vec<u32> {
+        let n = f_hz.len();
+        let mut src: Vec<(u64, u32)> = f_hz
             .iter()
-            .copied()
             .enumerate()
-            .map(|(i, f)| (f, i))
+            .map(|(i, x)| (sort_key(*x), i as u32))
             .collect();
-        seen.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for w in seen.windows(2) {
-            if w[0].0 == w[1].0 {
-                return Err(TouchstoneError::DuplicateFrequency { f: w[0].0 });
+        let workers = parse_workers(n);
+        if workers == 1 {
+            src.sort_by_key(|a| a.0);
+            return src.into_iter().map(|(_, i)| i).collect();
+        }
+        let per = n.div_ceil(workers);
+        let mut cells: Vec<SyncCell<(u64, u32)>> = src.into_iter().map(SyncCell::new).collect();
+        let mut scratch: Vec<SyncCell<(u64, u32)>> =
+            (0..n).map(|_| SyncCell::new((0, 0))).collect();
+        for pass in 0..4u32 {
+            let sh = pass * 16;
+            let hists: Vec<Vec<u32>> = {
+                let sref = &cells;
+                std::thread::scope(|sc| {
+                    let hs: Vec<_> = (0..workers)
+                        .map(|t| {
+                            sc.spawn(move || {
+                                let mut h = vec![0u32; 65536];
+                                let a = t * per;
+                                for x in &sref[a..(a + per).min(n)] {
+                                    h[((x.get().0 >> sh) & 0xFFFF) as usize] += 1;
+                                }
+                                h
+                            })
+                        })
+                        .collect();
+                    hs.into_iter()
+                        .map(|h| h.join().expect("radix worker panicked"))
+                        .collect()
+                })
+            };
+            // Digit-major offsets across threads keep the scatter stable;
+            // (thread, digit) slots are pairwise disjoint.
+            let mut cursors: Vec<Vec<usize>> =
+                (0..workers).map(|_| Vec::with_capacity(65536)).collect();
+            let mut run = 0usize;
+            #[allow(clippy::needless_range_loop)] // digit-major over thread-major hists
+            for d in 0..65536 {
+                for t in 0..workers {
+                    cursors[t].push(run);
+                    run += hists[t][d] as usize;
+                }
+            }
+            {
+                let sref = &cells;
+                let dref = &scratch;
+                std::thread::scope(|sc| {
+                    for (t, cur) in cursors.iter_mut().enumerate() {
+                        sc.spawn(move || {
+                            let a = t * per;
+                            for x in &sref[a..(a + per).min(n)] {
+                                let d = ((x.get().0 >> sh) & 0xFFFF) as usize;
+                                dref[cur[d]].set(x.get());
+                                cur[d] += 1;
+                            }
+                        });
+                    }
+                });
+            }
+            std::mem::swap(&mut cells, &mut scratch);
+        }
+        cells.into_iter().map(|c| c.get().1).collect()
+    }
+
+    /// Apply `order` to `f_hz` and its S blocks in place by walking the
+    /// permutation cycles (one block staged on a scratch buffer).
+    fn permute_blocks(f_hz: &mut [f64], s: &mut [f64], block: usize, order: &[u32]) {
+        let n = f_hz.len();
+        let mut pos: Vec<u32> = vec![0; n];
+        for (j, &i) in order.iter().enumerate() {
+            pos[i as usize] = j as u32;
+        }
+        let mut done = vec![0u8; n];
+        let mut tmp_s = vec![0f64; block];
+        for start in 0..n {
+            if done[start] != 0 {
+                continue;
+            }
+            let mut tmp_f = f_hz[start];
+            tmp_s.copy_from_slice(&s[start * block..(start + 1) * block]);
+            let mut j = start;
+            loop {
+                let k = pos[j] as usize;
+                done[j] = 1;
+                if k == start {
+                    f_hz[k] = tmp_f;
+                    s[k * block..(k + 1) * block].copy_from_slice(&tmp_s);
+                    break;
+                }
+                std::mem::swap(&mut f_hz[k], &mut tmp_f);
+                let slot = &mut s[k * block..(k + 1) * block];
+                for q in 0..block {
+                    std::mem::swap(&mut slot[q], &mut tmp_s[q]);
+                }
+                j = k;
             }
         }
-        // Ascending permutation, applied to f and its S blocks together.
-        let mut order: Vec<usize> = (0..n).collect();
-        order.sort_by(|&i, &j| f_hz[i].total_cmp(&f_hz[j]));
-        let f_sorted: Vec<f64> = order.iter().map(|&i| f_hz[i]).collect();
-        let mut s_sorted: Vec<f64> = Vec::with_capacity(s.len());
-        for &i in &order {
-            s_sorted.extend_from_slice(&s[i * block..(i + 1) * block]);
-        }
-        f_hz.copy_from_slice(&f_sorted);
-        *s = s_sorted;
-        Ok(())
     }
 
     /// Convert non-S domain data into S (the only stored domain). Shared by
@@ -1367,17 +1948,56 @@ impl Touchstone {
 
     /// Render Touchstone text: `#` option line (R shape = stored z0 variant),
     /// comments and data rows in `parameter`/`format`. Numbers use
-    /// shortest-roundtrip formatting (write→read bit-exact).
+    /// shortest-roundtrip formatting (write→read bit-exact). UTF-8 bytes.
     pub fn to_text(
         &self,
         parameter: TouchstoneParameter,
         format: TouchstoneFormat,
     ) -> Result<String, TouchstoneError> {
-        let mut out = String::new();
-        for c in self.comments.lines() {
-            out.push_str(&format!("! {c}\n"));
+        let mut out = Vec::new();
+        self.write_body(parameter, format, Some(TouchstoneEncoding::Utf8), &mut out)?;
+        Ok(String::from_utf8(out).expect("UTF-8 encoding is valid UTF-8 by construction"))
+    }
+
+    /// Byte-layer output engine: header encodes first, then rows render as
+    /// ryu bytes; parallel steal + reorder above the spawn threshold.
+    fn write_body<W: std::io::Write>(
+        &self,
+        parameter: TouchstoneParameter,
+        format: TouchstoneFormat,
+        encoding: Option<TouchstoneEncoding>,
+        mut sink: W,
+    ) -> Result<(), TouchstoneError> {
+        let header = self.write_header(parameter, format, encoding)?;
+        sink.write_all(&header).map_err(Self::write_io_err)?;
+        self.write_rows(parameter, format, &mut sink)
+    }
+
+    /// Validate the request and build the header bytes (comments + option
+    /// line) without touching any sink: every logic error (rejected domain,
+    /// beyond-latin-1 comment) surfaces here, before a file is created.
+    fn write_header(
+        &self,
+        parameter: TouchstoneParameter,
+        format: TouchstoneFormat,
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<Vec<u8>, TouchstoneError> {
+        let encoding = encoding.unwrap_or(TouchstoneEncoding::Utf8);
+        let n = self.nports as usize;
+        // A rejected domain (G/H on a wrong port count) touches nothing.
+        if parameter.requires_two_ports() && n != 2 {
+            return Err(TouchstoneError::DomainPortCount {
+                domain: parameter.as_ref().to_owned(),
+                nports: n,
+            });
         }
-        out.push_str(&format!(
+        let mut header = String::new();
+        for c in self.comments.lines() {
+            header.push_str("! ");
+            header.push_str(c);
+            header.push('\n');
+        }
+        header.push_str(&format!(
             "# {} {} {} R {}",
             // Option-line keywords are canonical uppercase (spec spelling:
             // GHZ/MA/RI...), matching the write-uppercase ruling.
@@ -1398,58 +2018,200 @@ impl Touchstone {
                     .join(" "),
             }
         ));
-        out.push('\n');
+        header.push('\n');
+        // A beyond-latin-1 comment fails here, before any sink write.
+        Ok(match encoding {
+            TouchstoneEncoding::Utf8 => header.into_bytes(),
+            TouchstoneEncoding::Iso88591 => header
+                .chars()
+                .map(Self::encode_latin1)
+                .collect::<Result<Vec<u8>, _>>()?,
+        })
+    }
+
+    /// Stream rows: fused transform + ryu per row, parallel steal above threshold.
+    fn write_rows<W: std::io::Write>(
+        &self,
+        parameter: TouchstoneParameter,
+        format: TouchstoneFormat,
+        mut sink: W,
+    ) -> Result<(), TouchstoneError> {
         let n = self.nports as usize;
-        let (stride, block) = Self::stride_block(n, "")?;
-        let mut domain = self.data(parameter, format)?.into_owned();
-        // Internal storage is row-major (N11, N12, N21, N22); v1.x
-        // 2-port files use N11, N21, N12, N22 — swap off-diagonals
-        // back at the I/O boundary so consumers never see a special
-        // 2-port order.
-        if n == 2 {
-            for blk in domain.chunks_mut(block) {
-                blk.swap(2, 4);
-                blk.swap(3, 5);
-            }
-        }
-        // Frequencies are written in the display unit carried by the axis
-        // (the file's unit when parsed; Hz for pure-data construction).
+        let (_, block) = Self::stride_block(n, "")?;
+        // Frequencies are written in the display unit carried by the axis.
         let f = self
             .frequency
             .f_scaled()
             .expect("owned axis, never dropped");
-        for (fi, freq) in f.iter().enumerate() {
-            let row = &domain[fi * block..(fi + 1) * block];
-            let mut parts = Vec::with_capacity(stride);
-            parts.push(Self::format_number(*freq));
-            parts.extend(row.iter().map(|v| Self::format_number(*v)));
-            out.push_str(&parts.join(" "));
-            out.push('\n');
-        }
-        Ok(out)
-    }
-
-    /// Shortest-roundtrip decimal: the shortest digit string that parses
-    /// back to the exact same f64 (`to_string` is shortest-roundtrip since
-    /// Rust 1.0 — verified by the roundtrip tests, no extra dependency).
-    fn format_number(v: f64) -> String {
-        if v == 0.0 {
-            // Distinguish signed zero so roundtrip preserves the sign bit.
-            if v.is_sign_negative() {
-                "-0".to_owned()
-            } else {
-                "0".to_owned()
+        let npoints = f.len();
+        const ROW_CHUNK: usize = 32_768;
+        let nchunks = npoints.div_ceil(ROW_CHUNK);
+        let workers = parse_workers(npoints).min(nchunks.max(1));
+        let ctx = RowCtx {
+            parameter,
+            format,
+            n,
+            z0: &self.z0,
+        };
+        if workers <= 1 {
+            let mut buf = ryu::Buffer::new();
+            let mut scratch = Vec::with_capacity(block);
+            let mut out = Vec::with_capacity(npoints * (block + 1) * 8);
+            for i in 0..npoints {
+                let row = &mut RowBuf {
+                    ryu_buf: &mut buf,
+                    out: &mut out,
+                    scratch: &mut scratch,
+                };
+                Self::render_row_fused(&ctx, row, f[i], &self.s[i * block..(i + 1) * block]);
             }
-        } else {
-            let s = v.to_string();
-            debug_assert_eq!(s.parse::<f64>(), Ok(v), "shortest-roundtrip broken");
-            s
+            return sink.write_all(&out).map_err(Self::write_io_err);
+        }
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let (f, s) = (&f, self.s.as_slice());
+        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(8);
+        let (r, written) = std::thread::scope(|sc| -> (Result<(), TouchstoneError>, usize) {
+            for _ in 0..workers {
+                let tx = tx.clone();
+                let next = &next;
+                sc.spawn(move || {
+                    let mut buf = ryu::Buffer::new();
+                    let mut scratch = Vec::with_capacity(block);
+                    loop {
+                        let ci = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if ci >= nchunks {
+                            break;
+                        }
+                        let lo = ci * ROW_CHUNK;
+                        let hi = (lo + ROW_CHUNK).min(npoints);
+                        let mut out = Vec::with_capacity((hi - lo) * (block + 1) * 8);
+                        for i in lo..hi {
+                            let row = &mut RowBuf {
+                                ryu_buf: &mut buf,
+                                out: &mut out,
+                                scratch: &mut scratch,
+                            };
+                            Self::render_row_fused(&ctx, row, f[i], &s[i * block..(i + 1) * block]);
+                        }
+                        if tx.send((ci, out)).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            // Out-of-order chunks wait in a map; only the contiguous prefix
+            // reaches the sink, so the file order never depends on timing.
+            let mut pending: std::collections::BTreeMap<usize, Vec<u8>> =
+                std::collections::BTreeMap::new();
+            let mut expect = 0usize;
+            while expect < nchunks {
+                match rx.recv() {
+                    Ok((ci, bytes)) => {
+                        pending.insert(ci, bytes);
+                    }
+                    Err(_) => break,
+                }
+                while let Some(bytes) = pending.remove(&expect) {
+                    if let Err(e) = sink.write_all(&bytes) {
+                        return (Err(Self::write_io_err(e)), expect);
+                    }
+                    expect += 1;
+                }
+            }
+            (Ok(()), expect)
+        });
+        r?;
+        if written != nchunks {
+            return Err(TouchstoneError::Io {
+                context: "writing touchstone rows".to_owned(),
+                source: std::io::Error::from(std::io::ErrorKind::BrokenPipe),
+            });
+        }
+        Ok(())
+    }
+
+    fn write_io_err(source: std::io::Error) -> TouchstoneError {
+        TouchstoneError::Io {
+            context: "writing touchstone output".to_owned(),
+            source,
         }
     }
 
-    /// File write: `write_path` + `to_bytes` + `std::fs::write`. The browser
-    /// writes through a DOM blob download instead, so it never calls this.
-    /// `encoding` matches [`Touchstone::to_bytes`] (default UTF-8).
+    /// One row: fused domain transform + format conversion, zero intermediate buffer.
+    fn render_row_fused(ctx: &RowCtx<'_>, row: &mut RowBuf, freq: f64, s_row: &[f64]) {
+        let RowCtx {
+            parameter,
+            format,
+            n,
+            z0,
+        } = *ctx;
+        let RowBuf {
+            ryu_buf,
+            out,
+            scratch,
+        } = row;
+        scratch.clear();
+        if parameter == TouchstoneParameter::S {
+            scratch.extend_from_slice(s_row);
+        } else {
+            let m = Self::matrix_from_interleaved(s_row, n);
+            let z = Self::s_to_z(&m, z0, n);
+            let d = match parameter {
+                TouchstoneParameter::Z => z,
+                TouchstoneParameter::Y => Self::invert(&z, n),
+                TouchstoneParameter::G => Self::z_to_g(&z),
+                TouchstoneParameter::H => Self::z_to_h(&z),
+                // S is handled above; reaching this arm is a dispatch bug.
+                TouchstoneParameter::S => unreachable!("S arm handled above"),
+            };
+            Self::push_interleaved(&d, scratch);
+        }
+        // Internal storage is row-major (N11, N12, N21, N22); v1.x 2-port
+        // files use N11, N21, N12, N22 — swap off-diagonals back at the
+        // I/O boundary so consumers never see a special 2-port order.
+        if n == 2 {
+            scratch.swap(2, 4);
+            scratch.swap(3, 5);
+        }
+        out.extend_from_slice(ryu_buf.format(freq).as_bytes());
+        match format {
+            TouchstoneFormat::RI => {
+                for v in scratch.iter() {
+                    out.push(b' ');
+                    out.extend_from_slice(ryu_buf.format(*v).as_bytes());
+                }
+            }
+            TouchstoneFormat::MA | TouchstoneFormat::DB => {
+                let db = format == TouchstoneFormat::DB;
+                for p in scratch.chunks(2) {
+                    let c = Complex64::new(p[0], p[1]);
+                    let mag = if db {
+                        20.0 * c.norm().log10()
+                    } else {
+                        c.norm()
+                    };
+                    out.push(b' ');
+                    out.extend_from_slice(ryu_buf.format(mag).as_bytes());
+                    out.push(b' ');
+                    out.extend_from_slice(ryu_buf.format(c.arg().to_degrees()).as_bytes());
+                }
+            }
+        }
+        out.push(b'\n');
+    }
+
+    /// Shortest-roundtrip decimal via `ryu`: byte-identical to std
+    /// `to_string` across the normal range, scientific notation at extreme
+    /// exponents (which the parser reads back bit-exactly), and non-finite
+    /// values render as `inf` / `-inf` / `NaN` without panicking.
+    fn format_number(v: f64) -> String {
+        let mut buf = ryu::Buffer::new();
+        buf.format(v).to_owned()
+    }
+
+    /// Streaming `BufWriter<File>` sink; header errors surface before file
+    /// creation. Handle drops on both paths (rewritable after failure).
     pub fn to_file(
         &self,
         path: &str,
@@ -1458,24 +2220,56 @@ impl Touchstone {
         encoding: Option<TouchstoneEncoding>,
     ) -> Result<(), TouchstoneError> {
         let full = self.write_path(Some(path), parameter);
-        let bytes = self.to_bytes(parameter, format, encoding)?;
-        std::fs::write(&full, bytes).map_err(|e| TouchstoneError::Syntax {
-            token: format!("{full}: {e}"),
-        })
+        let header = self.write_header(parameter, format, encoding)?;
+        let file = std::fs::File::create(&full).map_err(|e| TouchstoneError::Io {
+            context: format!("creating {full:?}"),
+            source: e,
+        })?;
+        use std::io::Write as _;
+        let mut sink = std::io::BufWriter::with_capacity(1 << 20, file);
+        let r = (|| -> Result<(), TouchstoneError> {
+            sink.write_all(&header).map_err(Self::write_io_err)?;
+            self.write_rows(parameter, format, &mut sink)?;
+            sink.flush().map_err(Self::write_io_err)
+        })();
+        // `sink` (and its File) drops here on both paths: the handle is
+        // closed before this call returns, success or failure.
+        r
     }
 
-    /// File read: `std::fs::read` (bytes) → [`Touchstone::from_bytes`] guess
-    /// chain. The filename feeds the name pipeline; `nports`/`encoding`
-    /// behave exactly as in [`Touchstone::from_bytes`].
+    /// mmap → [`Touchstone::parse_body`]; map drops on return (path deletable).
+    /// Zero-length file → `MissingOptionLine`. Falls back to `fs::read` without mmap.
     pub fn from_file(
         path: &str,
         nports: Option<usize>,
         encoding: Option<TouchstoneEncoding>,
     ) -> Result<Self, TouchstoneError> {
-        let bytes = std::fs::read(path).map_err(|e| TouchstoneError::Syntax {
-            token: format!("{path}: {e}"),
-        })?;
-        Self::from_bytes(&bytes, nports, Some(path), encoding)
+        let io_err =
+            |context: String, source: std::io::Error| TouchstoneError::Io { context, source };
+        #[cfg(feature = "native-mmap")]
+        {
+            let file =
+                std::fs::File::open(path).map_err(|e| io_err(format!("opening {path:?}"), e))?;
+            let mapped = if file.metadata().map(|m| m.len() == 0).unwrap_or(false) {
+                None
+            } else {
+                // SAFETY: opened read-only and held for the whole parse;
+                // an external truncate mid-parse surfaces as SIGBUS.
+                Some(
+                    unsafe { memmap2::Mmap::map(&file) }
+                        .map_err(|e| io_err(format!("mapping {path:?}"), e))?,
+                )
+            };
+            let bytes: &[u8] = mapped.as_deref().unwrap_or(&[]);
+            let src = Self::byte_source(bytes, encoding)?;
+            Self::parse_body(src, nports, Some(path))
+        }
+        #[cfg(not(feature = "native-mmap"))]
+        {
+            let bytes = std::fs::read(path).map_err(|e| io_err(format!("reading {path:?}"), e))?;
+            let src = Self::byte_source(&bytes, encoding)?;
+            Self::parse_body(src, nports, Some(path))
+        }
     }
 
     pub fn nports(&self) -> u32 {
@@ -1584,6 +2378,47 @@ mod tests {
     }
 
     #[test]
+    fn budget_guard_accepts_within_and_rejects_over() {
+        // 100 rows × block 2 × 8 bytes = 1600 needed.
+        assert!(Touchstone::check_budget(100, 2, 1600).is_ok(), "exact fit");
+        let err = Touchstone::check_budget(101, 2, 1600).unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("101"), "error quotes the exact points: {msg}");
+        assert!(msg.contains("1600"), "error quotes the budget: {msg}");
+        assert!(
+            msg.contains("native") && msg.contains("python/node"),
+            "error points at the native builds: {msg}"
+        );
+    }
+
+    #[test]
+    fn budget_guard_multiply_never_overflows() {
+        // rows × block × 8 overflows u64; the guard must reject, not panic.
+        let err = Touchstone::check_budget(usize::MAX, usize::MAX, 2_500_000_000).unwrap_err();
+        assert!(matches!(
+            err,
+            TouchstoneError::MemoryBudgetExceeded {
+                points: usize::MAX,
+                ..
+            }
+        ));
+    }
+
+    #[cfg(not(feature = "wasm-budget"))]
+    #[test]
+    fn native_build_carries_no_budget() {
+        // The default (native) build has no ceiling: the guard constant is
+        // None, so parse_body can never raise MemoryBudgetExceeded here.
+        assert_eq!(crate::constants::S_BODY_BUDGET_BYTES, None);
+    }
+
+    #[cfg(feature = "wasm-budget")]
+    #[test]
+    fn wasm_budget_build_caps_at_2_5_gib() {
+        assert_eq!(crate::constants::S_BODY_BUDGET_BYTES, Some(2_500_000_000));
+    }
+
+    #[test]
     fn write_path_empty_uses_name() {
         assert_eq!(
             two_port_z().write_path(None, TouchstoneParameter::Z),
@@ -1634,13 +2469,31 @@ mod tests {
 
     #[test]
     fn latin1_roundtrip_covers_all_256_bytes() {
-        // ISO-8859-1 is the byte↔U+0000–U+00FF bijection: every byte value
-        // survives a latin-1 decode/encode roundtrip unchanged.
+        // Write boundary: every byte round-trips through encode_latin1.
+        // Read boundary: every byte survives a latin-1 comment except 0x0A.
         for b in 0u8..=255 {
-            let decoded =
-                Touchstone::decode_bytes(&[b], Some(TouchstoneEncoding::Iso88591)).unwrap();
-            let encoded = Touchstone::encode_latin1(decoded.chars().next().unwrap()).unwrap();
+            let encoded = Touchstone::encode_latin1(b as char).unwrap();
             assert_eq!(encoded, b, "byte {b} must round-trip latin-1");
+        }
+        let body = b"# GHZ S RI R 50\n1.0 0.1 0.2\n";
+        for b in 0u8..=255 {
+            let mut bytes = vec![b'!', b' ', b'x'];
+            if b == b'\n' {
+                bytes.push(b'\n');
+            } else {
+                bytes.push(b);
+                bytes.extend_from_slice(b"x\n");
+            }
+            bytes.extend_from_slice(body);
+            let ts =
+                Touchstone::from_bytes(&bytes, Some(1), None, Some(TouchstoneEncoding::Iso88591))
+                    .unwrap();
+            let want: String = if b == b'\n' {
+                "x".into()
+            } else {
+                ['x', b as char, 'x'].into_iter().collect()
+            };
+            assert_eq!(ts.comments(), want, "byte {b} must decode latin-1");
         }
     }
 

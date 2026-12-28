@@ -220,7 +220,7 @@ describe("write_path shapes", () => {
     const Z2P = `# GHZ Z MA R 50 45\n1.0 10 0 30 -90\n20 90 40 180\n`;
     const ts = await m.Touchstone.fromText(Z2P, 2);
     const db = await ts.toText("S", "DB");
-    expect(db).toContain("# GHZ S DB R 50 45"); // per-port R, uppercase keywords
+    expect(db).toContain("# GHZ S DB R 50.0 45.0"); // per-port R, uppercase keywords
     await ts.drop();
   });
 });

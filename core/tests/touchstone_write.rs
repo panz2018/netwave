@@ -22,9 +22,9 @@ fn write_two_port_emits_legacy_order() {
         .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
         .unwrap();
     // Written data row must be legacy order: S11, S21, S12, S22
-    // (frequency formats shortest: "1" not "1.0").
+    // (ryu renders integer values with a `.0` suffix).
     assert!(
-        out.contains("1 1 2 3 4 5 6 7 8"),
+        out.contains("1.0 1.0 2.0 3.0 4.0 5.0 6.0 7.0 8.0"),
         "written 2-port row must be legacy order: {out}"
     );
     // Roundtrip: re-parsing the written text restores row-major storage.
@@ -82,7 +82,7 @@ fn write_folds_all_equal_per_port_r_to_single_r() {
         .to_text(TouchstoneParameter::S, TouchstoneFormat::MA)
         .unwrap();
     assert!(
-        out.contains("# GHZ S MA R 50\n"),
+        out.contains("# GHZ S MA R 50.0\n"),
         "option line must fold to a single R: {out}"
     );
     let back = Touchstone::from_text(&out, Some(2), None).unwrap();
@@ -274,4 +274,281 @@ fn to_file_unwritable_path_errors() {
         err.to_string().contains("nonexistent-netwave-dir-xyz"),
         "error must quote the failing path: {err}"
     );
+}
+// ---- write_body engine contract (ryu literals, non-finite, parallel steal) ----
+
+fn text_digest(text: &str) -> String {
+    let mut h: u64 = 0xcbf29ce484222325;
+    for &b in text.as_bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+/// A 2-port sweep above the parallel-write threshold.
+fn big_sweep_text(n: usize) -> String {
+    let mut out = String::from("# GHZ S RI R 50\n");
+    for i in 0..n {
+        out.push_str(&format!("{i} {i}.5 -{i}.25 0.1 0.2 0.3 0.4 0.5 0.6\n"));
+    }
+    out
+}
+
+#[test]
+fn to_text_uses_ryu_literals() {
+    // The write engine standardises on ryu shortest-roundtrip: integer-valued
+    // numbers carry `.0` and signed zero is `-0.0` (std `to_string` writes
+    // `1` / `-0`), so every binding emits byte-identical output.
+    let text = "# GHZ S RI R 50\n1.0 -0.0 2.0";
+    let ts = Touchstone::from_text(text, Some(1), None).unwrap();
+    let out = ts
+        .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
+        .unwrap();
+    assert!(
+        out.contains("-0.0"),
+        "negative zero must render `-0.0`: {out}"
+    );
+    assert!(
+        out.contains(" 2.0"),
+        "integer data must render `2.0`: {out}"
+    );
+    assert!(
+        out.contains("R 50.0"),
+        "option-line R must render `50.0`: {out}"
+    );
+}
+
+#[test]
+fn to_text_nonfinite_roundtrip() {
+    // inf/-inf/NaN survive the write engine (ryu `format`, not
+    // `format_finite`) and re-parse to the same bits.
+    let text = "# GHZ S RI R 50\n1.0 inf -inf\n2.0 NaN 0.5";
+    let ts = Touchstone::from_text(text, Some(1), None).unwrap();
+    let out = ts
+        .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
+        .unwrap();
+    assert!(
+        out.contains("inf") && out.contains("-inf") && out.contains("NaN"),
+        "non-finite literals must survive: {out}"
+    );
+    let back = Touchstone::from_text(&out, Some(1), None).unwrap();
+    let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+    assert_eq!(
+        bits(ts.s()),
+        bits(back.s()),
+        "non-finite roundtrip bit-exact"
+    );
+}
+
+#[test]
+fn to_text_parallel_matches_narrowed_affinity_bit_exact() {
+    // Above the spawn threshold the write engine steals row blocks across
+    // threads; re-run narrowed to one CPU and the rendered bytes must be
+    // identical (steal/reorder never changes output order). Skips when
+    // `taskset` is unavailable.
+    const N: usize = 20_000;
+    let corpus = big_sweep_text(N);
+    let ts = Touchstone::from_text(&corpus, Some(2), None).unwrap();
+    let render = || {
+        text_digest(
+            &ts.to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
+                .unwrap(),
+        )
+    };
+    let wide = render();
+    if std::env::var_os("NETWAVE_NARROWED_WRITE").is_some() {
+        println!("NETWAVE_WRITE_DIGEST {wide}");
+        return;
+    }
+    let probe = std::process::Command::new("taskset")
+        .arg("-c")
+        .arg("0")
+        .arg("--version")
+        .output();
+    if probe.is_err() {
+        eprintln!("taskset unavailable, skipping the narrowed-write comparison");
+        return;
+    }
+    let exe = std::env::current_exe().unwrap();
+    let out = std::process::Command::new("taskset")
+        .arg("-c")
+        .arg("0")
+        .arg(&exe)
+        .args([
+            "to_text_parallel_matches_narrowed_affinity_bit_exact",
+            "--exact",
+            "--nocapture",
+        ])
+        .env("NETWAVE_NARROWED_WRITE", "1")
+        .output()
+        .expect("narrowed re-run");
+    let stdout = String::from_utf8_lossy(&out.stdout).into_owned();
+    let narrow = stdout
+        .split_whitespace()
+        .skip_while(|t| *t != "NETWAVE_WRITE_DIGEST")
+        .nth(1)
+        .unwrap_or_else(|| panic!("child printed no digest: {stdout:?}"))
+        .to_owned();
+    assert_eq!(
+        wide, narrow,
+        "one-CPU write must match the wide write bit-exactly"
+    );
+}
+
+#[test]
+fn to_text_domain_format_matrix_deterministic() {
+    // Every (domain, format) renders deterministically; RI re-parses to the
+    // same stored body (MA/DB pass through transcendentals, tolerance-tested
+    // elsewhere).
+    let ts = two_port_z();
+    for p in [
+        TouchstoneParameter::S,
+        TouchstoneParameter::Z,
+        TouchstoneParameter::Y,
+        TouchstoneParameter::G,
+        TouchstoneParameter::H,
+    ] {
+        for f in [
+            TouchstoneFormat::RI,
+            TouchstoneFormat::MA,
+            TouchstoneFormat::DB,
+        ] {
+            let a = ts
+                .to_text(p, f)
+                .unwrap_or_else(|e| panic!("{p:?}/{f:?}: {e}"));
+            let b = ts.to_text(p, f).unwrap();
+            assert_eq!(a, b, "{p:?}/{f:?} must be deterministic");
+        }
+        let ri = ts.to_text(p, TouchstoneFormat::RI).unwrap();
+        let back = Touchstone::from_text(&ri, Some(2), None).unwrap();
+        assert_eq!(
+            back.data(p, TouchstoneFormat::RI).unwrap().as_ref(),
+            ts.data(p, TouchstoneFormat::RI).unwrap().as_ref(),
+            "{p:?} RI roundtrip must be lossless"
+        );
+    }
+}
+
+// ---- to_file streaming contract (fused transform, handle close on error) ----
+
+#[test]
+fn to_file_z_domain_matches_full_path_bytes() {
+    // fused-transform: to_file(Z) bytes must equal the full-materialization
+    // path (to_text(Z)) byte-for-byte, above the parallel-write threshold.
+    let dir = std::env::temp_dir().join("netwave_tofile_fused");
+    std::fs::create_dir_all(&dir).unwrap();
+    let ts = Touchstone::from_text(&big_sweep_text(20_000), Some(2), None).unwrap();
+    let path = dir.join("out.s2p").to_str().unwrap().to_owned();
+    ts.to_file(&path, TouchstoneParameter::Z, TouchstoneFormat::RI, None)
+        .unwrap();
+    let landed = std::fs::read(dir.join("out.z2p")).unwrap();
+    let expected = ts
+        .to_text(TouchstoneParameter::Z, TouchstoneFormat::RI)
+        .unwrap();
+    assert_eq!(
+        landed,
+        expected.as_bytes(),
+        "fused write must match the full path byte-for-byte"
+    );
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn fused_rows_match_data_accessor_bit_exact_all_domains_formats() {
+    // The fused per-row transform must produce exactly the numbers the
+    // full-materialization `data()` path yields (after the 2-port written
+    // order swap), for every domain × format above the parallel threshold.
+    let ts = Touchstone::from_text(&big_sweep_text(20_000), Some(2), None).unwrap();
+    for p in [
+        TouchstoneParameter::S,
+        TouchstoneParameter::Z,
+        TouchstoneParameter::Y,
+        TouchstoneParameter::G,
+        TouchstoneParameter::H,
+    ] {
+        for f in [
+            TouchstoneFormat::RI,
+            TouchstoneFormat::MA,
+            TouchstoneFormat::DB,
+        ] {
+            let mut expected = ts.data(p, f).unwrap().into_owned();
+            for blk in expected.chunks_mut(8) {
+                blk.swap(2, 4);
+                blk.swap(3, 5);
+            }
+            let out = ts.to_text(p, f).unwrap();
+            let got: Vec<f64> = out
+                .lines()
+                .skip_while(|l| !l.starts_with("#"))
+                .skip(1)
+                .flat_map(|l| {
+                    l.split_whitespace()
+                        .skip(1)
+                        .map(|t| t.parse::<f64>().unwrap())
+                })
+                .collect();
+            assert_eq!(got.len(), expected.len(), "{p:?}/{f:?}: row count");
+            for (i, (g, e)) in got.iter().zip(&expected).enumerate() {
+                assert_eq!(
+                    g.to_bits(),
+                    e.to_bits(),
+                    "{p:?}/{f:?} value {i}: fused render must be bit-exact vs data()"
+                );
+            }
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn to_file_error_in_readonly_dir_leaves_path_reusable() {
+    use std::os::unix::fs::PermissionsExt;
+    // handle-close-on-error: after a write error the handle must be closed
+    // (RAII), so restoring writability lets the same path be rewritten.
+    let dir = std::env::temp_dir().join("netwave_tofile_ro");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let ts = Touchstone::from_text("# GHZ S RI R 50\n1.0 0.1 0.2", Some(1), None).unwrap();
+    let path = dir.join("out.s1p").to_str().unwrap().to_owned();
+    let err = ts
+        .to_file(&path, TouchstoneParameter::S, TouchstoneFormat::RI, None)
+        .unwrap_err();
+    assert!(
+        err.to_string().contains("out"),
+        "error quotes the path: {err}"
+    );
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    ts.to_file(&path, TouchstoneParameter::S, TouchstoneFormat::RI, None)
+        .expect("rewrite after the error must succeed");
+    std::fs::remove_file(dir.join("out.s1p")).expect("delete after rewrite must succeed");
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn to_file_latin1_error_leaves_path_reusable() {
+    // CharNotLatin1 fires before the first data byte; the same path must be
+    // immediately rewritable and deletable afterwards (no handle lingers).
+    let dir = std::env::temp_dir().join("netwave_tofile_latin1_reuse");
+    std::fs::create_dir_all(&dir).unwrap();
+    let bad =
+        Touchstone::from_text("! \u{4e2d}\n# GHZ S RI R 50\n1.0 0.1 0.2", Some(1), None).unwrap();
+    let path = dir.join("out.s1p").to_str().unwrap().to_owned();
+    bad.to_file(
+        &path,
+        TouchstoneParameter::S,
+        TouchstoneFormat::RI,
+        Some(TouchstoneEncoding::Iso88591),
+    )
+    .unwrap_err();
+    let good = Touchstone::from_text("# GHZ S RI R 50\n1.0 0.1 0.2", Some(1), None).unwrap();
+    good.to_file(
+        &path,
+        TouchstoneParameter::S,
+        TouchstoneFormat::RI,
+        Some(TouchstoneEncoding::Iso88591),
+    )
+    .expect("rewrite after the latin1 error must succeed");
+    std::fs::remove_file(dir.join("out.s1p")).expect("delete must succeed");
+    std::fs::remove_dir_all(&dir).ok();
 }

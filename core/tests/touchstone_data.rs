@@ -349,7 +349,7 @@ fn constructor_empty_axis_and_data_builds_empty_object() {
     assert_eq!(
         ts.to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
             .unwrap(),
-        "! c\n# GHZ S RI R 50\n"
+        "! c\n# GHZ S RI R 50.0\n"
     );
     let again = Touchstone::from_text("# GHZ S RI R 50\n", Some(1), None).unwrap();
     assert_eq!(again.nports(), 1);

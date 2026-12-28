@@ -20,7 +20,7 @@ const maToRi = (mag: number, deg: number): [number, number] => [
 ];
 
 describe("native roundtrip", () => {
-  it("fromData builds; s is a live view; write-through reaches derived readback", () => {
+  it("fromData builds; s is a live view; write-through reaches derived readback", async () => {
     const f = Frequency.fromF(F, "GHz");
     const ts = Touchstone.fromData(f, S0, Z0, "S");
     // Zero-copy witness 1: the view is the core buffer — writing it and
@@ -37,7 +37,7 @@ describe("native roundtrip", () => {
     expect(re).toBeCloseTo(0.75, 12);
     expect(im).toBeCloseTo(0.25, 12);
     // z (derived) also reflects the write: Z = z0(1+s)/(1-s) = 150+200j.
-    expect(ts.z[0]).toBeCloseTo(150.0, 6);
+    expect((await ts.z)[0]).toBeCloseTo(150.0, 6);
     ts.drop();
   });
 

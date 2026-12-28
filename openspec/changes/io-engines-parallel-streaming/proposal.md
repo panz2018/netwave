@@ -127,13 +127,23 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
 - `available_parallelism`：线程数纯硬件派生，四平台口径统一，禁固定值；
   8k 频点阈值以下单线程；scope 现开现收无池。
 - `TouchstoneError::Io`：新增 IO 错误变体（context + source），修正塞
-  `Syntax` 的语义错位。
+  `Syntax` 的语义错位。原拟 `#[from] io::Error` 与 context 字段在 thiserror
+  下互斥（实证：deriving From requires no fields other than source），
+  改显式 `map_err` 构造；context 是出错路径的唯一载体（std `io::Error`
+  Display 不含路径，`write_path` 还会改写文件名），不采单字段 `From` 方案。
 - `MemoryBudgetExceeded`：新增内存守卫错误变体，报错带精确点数与预算。
+  native（python/node/rust）无内存墙，不卡预算——守卫仅 wasm 生效
+  （feature `wasm-budget` 门控，browser crate 启用；core/src 禁平台 cfg，
+  feature 是唯一区分手段）；native 构建 `S_BODY_BUDGET_BYTES = None`，
+  永不触发该变体。
 - `handle-close-on-error`：流式写失败 MUST 关闭句柄（RAII Drop），测试矩阵
   加"写失败后立即重写/删除同路径成功"。
 - `py.detach`：python `from_text`/`to_text`/`to_bytes` 补释放 GIL；
   `bytes` 零拷贝借用、可变 buffer 拷贝。
 - `AsyncTask`：node 四动词 + z/y/g/h getter 全转异步（BREAKING，已授权）。
+  实证（napi 3.18.0 探针 + d.ts + 运行时 descriptor）：`#[napi(getter)] async`
+  注册为真属性访问器，JS 形态 `await ts.z`（属性访问不变、加 await）；
+  `get_s` 零拷贝与琐碎 getter（f/w/unit/z0）保持同步；Buffer 维持拷贝。
 - `stream-chunk-load`：浏览器 `fromFile`/`fromUrl` 流式喂块，消费即释放。
 - `budget-2.5GiB`：wasm32 s 本体预算常数（config 一处定义），超限报
   `MemoryBudgetExceeded`；wasm64 成熟后调常数。

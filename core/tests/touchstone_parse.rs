@@ -661,6 +661,76 @@ fn to_bytes_rejects_char_beyond_latin1() {
     );
 }
 
+// ---- Line-aware two-pass parse engine contract ----
+
+fn bits(v: &[f64]) -> Vec<u64> {
+    v.iter().map(|x| x.to_bits()).collect()
+}
+
+#[test]
+fn dirty_corpus_parses_bit_identical_to_clean_layout() {
+    // CRLF endings, `!` comments between data rows, tab separators and
+    // scientific notation: every row still holds one block, so the
+    // byte-layer engine must agree with the clean layout bit for bit.
+    let clean = "# GHZ S RI R 50\n! leading comment\n1.0 0.1 -0.2\n\
+                 ! middle comment\n2.0 3.5e-1 -4.0e-1\n3.0 0.5 0.6";
+    let dirty = "# GHZ S RI R 50\r\n! leading comment\r\n1.0\t0.1\t-0.2\r\n\
+                 ! middle comment\r\n2.0\t3.5e-1\t-4.0e-1\r\n3.0 0.5 0.6\r\n";
+    let a = Touchstone::from_text(clean, Some(1), None).unwrap();
+    let b = Touchstone::from_text(dirty, Some(1), None).unwrap();
+    assert_eq!(a.f(), b.f());
+    assert_eq!(bits(a.s()), bits(b.s()));
+    assert_eq!(a.comments(), b.comments());
+}
+
+#[test]
+fn multi_block_line_falls_back_to_token_stream() {
+    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
+    // One row carrying two 1-port blocks (6 tokens = 2×stride): legal
+    // Touchstone, but not one block per row, so the fast path must refuse it.
+    let packed = "# GHZ S RI R 50\n1.0 0.1 -0.2 2.0 0.3 -0.4\n3.0 0.5 0.6";
+    let clean = "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n3.0 0.5 0.6";
+    let a = Touchstone::from_text(packed, Some(1), None).unwrap();
+    let b = Touchstone::from_text(clean, Some(1), None).unwrap();
+    assert_eq!(a.f(), b.f());
+    assert_eq!(bits(a.s()), bits(b.s()));
+    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
+    assert!(fb1 > fb0, "packed row must take the token-stream path");
+}
+
+#[test]
+fn block_spanning_rows_falls_back_to_token_stream() {
+    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
+    // A 2-port block (stride 9) split across three rows: legal per the
+    // "row is a formatting unit" contract, refused by the fast path.
+    let split = "# GHZ S RI R 50\n1.0 1 2 3 4\n5 6\n7 8\n";
+    let whole = "# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8\n";
+    let a = Touchstone::from_text(split, Some(2), None).unwrap();
+    let b = Touchstone::from_text(whole, Some(2), None).unwrap();
+    assert_eq!(a.f(), b.f());
+    assert_eq!(bits(a.s()), bits(b.s()));
+    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
+    assert!(fb1 > fb0, "split block must take the token-stream path");
+}
+
+#[test]
+fn clean_file_takes_the_line_aware_fast_path() {
+    let (fast0, fb0) = netwave::touchstone::parse_path_counters();
+    let ts = Touchstone::from_text(
+        "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n",
+        Some(1),
+        None,
+    )
+    .unwrap();
+    assert_eq!(ts.npoints().unwrap(), 2);
+    let (fast1, fb1) = netwave::touchstone::parse_path_counters();
+    assert_eq!(fb1, fb0, "clean one-block-per-row file must not fall back");
+    assert!(
+        fast1 > fast0,
+        "clean file must take the line-aware fast path"
+    );
+}
+
 #[test]
 fn bytes_roundtrip_bit_exact_same_encoding() {
     // from_bytes → to_bytes with the source encoding → from_bytes again:
@@ -683,4 +753,120 @@ fn bytes_roundtrip_bit_exact_same_encoding() {
         second.s().iter().map(|v| v.to_bits()).collect::<Vec<_>>()
     );
     assert_eq!(first.comments(), second.comments());
+}
+
+// ---- Sort/permute contract (radix-sort-fallback replacement) ----
+
+/// Reference permutation: `total_cmp` ascending, S blocks gathered with it.
+fn reference_sort(f: &[f64], s: &[f64], block: usize) -> (Vec<f64>, Vec<f64>) {
+    let mut order: Vec<usize> = (0..f.len()).collect();
+    order.sort_by(|&i, &j| f[i].total_cmp(&f[j]));
+    let fs: Vec<f64> = order.iter().map(|&i| f[i]).collect();
+    let mut ss = Vec::with_capacity(s.len());
+    for &i in &order {
+        ss.extend_from_slice(&s[i * block..(i + 1) * block]);
+    }
+    (fs, ss)
+}
+
+#[test]
+fn shuffled_sweep_sorts_to_reference_order_bit_exact() {
+    // 20k points: above the parallel threshold, so the radix path runs on
+    // multi-core and the std-sort path on single-CPU — both must match.
+    let n = 20_000usize;
+    let mut state = 0x9E3779B97F4A7C15u64;
+    let mut next = move || {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        (state >> 33) as usize
+    };
+    let mut order: Vec<usize> = (0..n).collect();
+    for i in (1..n).rev() {
+        let j = next() % (i + 1);
+        order.swap(i, j);
+    }
+    let mut text = String::from("# HZ S RI R 50\n");
+    for &i in &order {
+        text.push_str(&format!("{i} {i}.5 -{i}.25\n"));
+    }
+    let ts = Touchstone::from_text(&text, Some(1), None).unwrap();
+    let f: Vec<f64> = (0..n).map(|i| i as f64).collect();
+    let mut s: Vec<f64> = Vec::with_capacity(2 * n);
+    for i in 0..n {
+        s.push(i as f64 + 0.5);
+        s.push(-(i as f64) - 0.25);
+    }
+    let (fr, sr) = reference_sort(&f, &s, 2);
+    assert_eq!(
+        bits(&ts.f()),
+        bits(&fr),
+        "f axis must match total_cmp order"
+    );
+    assert_eq!(
+        bits(ts.s()),
+        bits(&sr),
+        "s gather must match the permutation"
+    );
+}
+
+#[test]
+fn negative_frequencies_sort_total_cmp_ascending() {
+    let text = "# GHZ S RI R 50\n-1.0 0.1 0.2\n-3.0 0.3 0.4\n2.0 0.5 0.6\n-2.0 0.7 0.8";
+    let ts = Touchstone::from_text(text, Some(1), None).unwrap();
+    assert_eq!(ts.f(), vec![-3.0e9, -2.0e9, -1.0e9, 2.0e9]);
+    assert_eq!(ts.s(), vec![0.3, 0.4, 0.7, 0.8, 0.1, 0.2, 0.5, 0.6]);
+}
+
+#[test]
+fn duplicate_frequency_reports_value_in_shuffled_corpus() {
+    let text = "# GHZ S RI R 50\n5.0 0.1 0.2\n2.0 0.3 0.4\n5.0 0.5 0.6";
+    let err = Touchstone::from_text(text, Some(1), None).unwrap_err();
+    // The duplicate value is reported as written (before unit scaling),
+    // matching the pre-radix implementation.
+    assert!(
+        matches!(&err, TouchstoneError::DuplicateFrequency { f } if *f == 5.0),
+        "shuffled duplicate must report DuplicateFrequency{{f: 5}}, got: {err}"
+    );
+}
+
+#[test]
+fn nan_frequencies_sort_to_edges_bit_exact() {
+    // total_cmp orders -NaN first and +NaN last; the sign bit survives.
+    let text = "# GHZ S RI R 50\n1.0 0.1 0.2\nNaN 0.3 0.4\n-NaN 0.5 0.6\n2.0 0.7 0.8";
+    let ts = Touchstone::from_text(text, Some(1), None).unwrap();
+    let f = ts.f();
+    assert!(
+        f[0].is_nan() && f[3].is_nan(),
+        "both NaN points sort to the edges"
+    );
+    assert!(f[0].is_sign_negative(), "-NaN must come first");
+    assert!(!f[3].is_sign_negative(), "+NaN must come last");
+    assert_eq!(bits(&f[1..3]), bits(&[1.0e9, 2.0e9]));
+    assert_eq!(ts.s(), &[0.5, 0.6, 0.1, 0.2, 0.7, 0.8, 0.3, 0.4]);
+}
+
+#[test]
+fn ascending_input_skips_reorder_bit_exact() {
+    let text = "# GHZ S RI R 50\n1.0 0.1 0.2\n2.0 0.3 0.4\n3.0 0.5 0.6";
+    let ts = Touchstone::from_text(text, Some(1), None).unwrap();
+    assert_eq!(ts.f(), vec![1.0e9, 2.0e9, 3.0e9]);
+    assert_eq!(ts.s(), vec![0.1, 0.2, 0.3, 0.4, 0.5, 0.6]);
+}
+
+#[test]
+fn large_ascending_sweep_skips_parallel_reorder() {
+    // 20k ascending points: the parallel sorted-scan must confirm order and
+    // skip the radix step, leaving the axis bit-verbatim.
+    let n = 20_000usize;
+    let mut text = String::from("# HZ S RI R 50\n");
+    for i in 0..n {
+        text.push_str(&format!("{i} {i}.5 -{i}.25\n"));
+    }
+    let ts = Touchstone::from_text(&text, Some(1), None).unwrap();
+    let f = ts.f();
+    assert_eq!(f.len(), n);
+    assert!(f.windows(2).all(|w| w[0] < w[1]));
+    assert_eq!(f[1234], 1234.0);
+    assert_eq!(ts.s()[2 * 1234], 1234.5);
 }

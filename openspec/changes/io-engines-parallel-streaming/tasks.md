@@ -2,33 +2,33 @@
 
 ## 1. core：输入引擎（先 red 后 green）
 
-- [ ] 1.1 red：`core/tests/` 加失败测试锁 `parse_body` 契约——脏语料（CRLF、隔行 `!` 注释、tab 分隔、科学计数）解析成功且与现状解析器逐位等；跨行数据块（一行 2 个数据块 / 一块跨 3 行）经 stride 断言回退 token 流路径且结果与现状逐位等；`line-aware-parse` 快路径对干净文件生效（以测试内计数器或 cfg 断言走快路径） 验证: `cargo test -p netwave parse`
-- [ ] 1.2 green：实现私有 `parse_body(&[u8])`（scan_header + memchr 数行 + `MaybeUninit` 并行 `fill_rows`），`from_text` 改 `as_bytes` 薄包装、`from_bytes` UTF-8 只校验不转码（注释按需解码，猜测链/显式指令契约逐字不变）；`ryu` 不进解析侧（std parse 已 Eisel-Lemire） 验证: `cargo test -p netwave parse`
-- [ ] 1.3 red：`mmap` 失败测试——`from_file` 对空文件报 `MissingOptionLine`（不 panic）、对不存在路径报 `TouchstoneError::Io`、解析后文件可立即删除（mmap 已 drop）；`available_parallelism` 断言线程数取自硬件（测试内以 `taskset`/affinity 收窄核数复跑，并行=串行逐位等） 验证: `cargo test -p netwave from_file`
-- [ ] 1.4 green：`from_file` 走 `mmap`（native feature 门控）直喂 `parse_body`，解析完即 drop；8k 频点阈值以下单线程；scope 现开现收无线程池 验证: `cargo test -p netwave from_file`
-- [ ] 1.5 red：乱序回退失败测试——随机乱序 + 含负频率/NaN/重复频率语料：`radix-sort-fallback` 结果与现状 `sort_and_check_f` 全等（序全等 + s 块 gather 逐位等），重复频率报 `DuplicateFrequency{f}` 语义不变 验证: `cargo test -p netwave sort`
-- [ ] 1.6 green：实现 f64→u64 全序 key 并行基数排序 + 原位循环置换替换 `sort_and_check_f` 的全量拷贝重排；升序快路径整步跳过（段内升序 + 边界对 + 合并后并行 `windows(2)` 扫描） 验证: `cargo test -p netwave sort`
+- [x] 1.1 red：`core/tests/` 加失败测试锁 `parse_body` 契约——脏语料（CRLF、隔行 `!` 注释、tab 分隔、科学计数）解析成功且与现状解析器逐位等；跨行数据块（一行 2 个数据块 / 一块跨 3 行）经 stride 断言回退 token 流路径且结果与现状逐位等；`line-aware-parse` 快路径对干净文件生效（以测试内计数器或 cfg 断言走快路径） 验证: `cargo test -p netwave parse`
+- [x] 1.2 green：实现私有 `parse_body(&[u8])`（scan_header + memchr 数行 + `MaybeUninit` 并行 `fill_rows`），`from_text` 改 `as_bytes` 薄包装、`from_bytes` UTF-8 只校验不转码（注释按需解码，猜测链/显式指令契约逐字不变）；`ryu` 不进解析侧（std parse 已 Eisel-Lemire） 验证: `cargo test -p netwave parse`
+- [x] 1.3 red：`mmap` 失败测试——`from_file` 对空文件报 `MissingOptionLine`（不 panic）、对不存在路径报 `TouchstoneError::Io`、解析后文件可立即删除（mmap 已 drop）；`available_parallelism` 断言线程数取自硬件（测试内以 `taskset`/affinity 收窄核数复跑，并行=串行逐位等） 验证: `cargo test -p netwave from_file`
+- [x] 1.4 green：`from_file` 走 `mmap`（native feature 门控）直喂 `parse_body`，解析完即 drop；8k 频点阈值以下单线程；scope 现开现收无线程池 验证: `cargo test -p netwave from_file`
+- [x] 1.5 red：乱序回退失败测试——随机乱序 + 含负频率/NaN/重复频率语料：`radix-sort-fallback` 结果与现状 `sort_and_check_f` 全等（序全等 + s 块 gather 逐位等），重复频率报 `DuplicateFrequency{f}` 语义不变 验证: `cargo test -p netwave sort`
+- [x] 1.6 green：实现 f64→u64 全序 key 并行基数排序 + 原位循环置换替换 `sort_and_check_f` 的全量拷贝重排；升序快路径整步跳过（段内升序 + 边界对 + 合并后并行 `windows(2)` 扫描） 验证: `cargo test -p netwave sort`
 
 ## 2. core：输出引擎（先 red 后 green）
 
-- [ ] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"` 验证: `cargo test -p netwave to_text`
-- [ ] 2.2 green：实现私有 `write_body<W: io::Write>`（AtomicUsize 窃取 + `sync_channel` 背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 退化为 Vec sink 薄包装；改写硬编码字面量断言（`1`→`1.0`、大写 `E`、`-0`→`-0.0`，约 8 处） 验证: `cargo test -p netwave to_text`
-- [ ] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 输出与 `to_file(path, S)→z()` 全量路径逐字节等（变换融合不改输出）；`handle-close-on-error` 失败测试——对只读目录/满盘模拟路径 `to_file` 报错后，同一路径立即重写与删除均成功（句柄已随错误路径 Drop 关闭） 验证: `cargo test -p netwave to_file`
-- [ ] 2.4 green：`to_file` = `File::create` + `BufWriter` → File sink 流式直写；parameter≠S 时域变换融进 worker（栈上逐点变换，零中间域缓冲）；编码热路径零转码、头部注释 `CharNotLatin1` 先于首字节失败 验证: `cargo test -p netwave to_file`
+- [x] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"` 验证: `cargo test -p netwave to_text`
+- [x] 2.2 green：实现私有 `write_body<W: io::Write>`（AtomicUsize 窃取 + `sync_channel` 背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 退化为 Vec sink 薄包装；改写硬编码字面量断言（`1`→`1.0`、大写 `E`、`-0`→`-0.0`，约 8 处） 验证: `cargo test -p netwave to_text`
+- [x] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 输出与 `to_file(path, S)→z()` 全量路径逐字节等（变换融合不改输出）；`handle-close-on-error` 失败测试——对只读目录/满盘模拟路径 `to_file` 报错后，同一路径立即重写与删除均成功（句柄已随错误路径 Drop 关闭） 验证: `cargo test -p netwave to_file`
+- [x] 2.4 green：`to_file` = `File::create` + `BufWriter` → File sink 流式直写；parameter≠S 时域变换融进 worker（栈上逐点变换，零中间域缓冲）；编码热路径零转码、头部注释 `CharNotLatin1` 先于首字节失败 验证: `cargo test -p netwave to_file`
 
 ## 3. core：错误变体与守卫
 
-- [ ] 3.1 red→green：新增 `TouchstoneError::Io { context, source }`（`#[from] io::Error`），`to_file`/`from_file` 的 IO 错误改走该变体（不再塞 `Syntax{token}`）；穷举 match 调用点与测试同步 验证: `cargo test -p netwave error`
-- [ ] 3.2 red→green：新增 `MemoryBudgetExceeded { points, budget_bytes }`；native 守卫 = pass-1 行数在分配 s 前检查（预算常数 config 一处定义，wasm32 构建取 `budget-2.5GiB` 口径）；报错文案带精确点数与"改用 native/python/node"指引 验证: `cargo test -p netwave budget`
-- [ ] 3.3 依赖净增：core `Cargo.toml` 加 `ryu` + `memchr`，`memmap2` 挂 native feature；`pnpm check:outdated` 口径下三依赖为最新稳定版 验证: `cargo test -p netwave`
+- [x] 3.1 red→green：新增 `TouchstoneError::Io { context, source }`（显式 `map_err` 构造——thiserror `#[from]` 与 context 字段互斥，见已定裁决），`to_file`/`from_file` 的 IO 错误改走该变体（不再塞 `Syntax{token}`）；穷举 match 调用点与测试同步 验证: `cargo test -p netwave error`
+- [x] 3.2 red→green：新增 `MemoryBudgetExceeded { points, budget_bytes }`；守卫仅 wasm 生效（已定裁决：native 无内存墙不卡预算，feature `wasm-budget` 门控）；检查点 = pass-1 行数在分配 s 前（`check_budget` 纯函数，checked_mul 防溢出）；预算常数 config 一处定义（`constants::S_BODY_BUDGET_BYTES`，wasm32 取 `budget-2.5GiB` 口径）；报错文案带精确点数与"改用 native/python/node"指引 验证: `cargo test -p netwave budget`
+- [x] 3.3 依赖净增：core `Cargo.toml` 加 `ryu` + `memchr`，`memmap2` 挂 native feature；`pnpm check:outdated` 口径下三依赖为最新稳定版 验证: `cargo test -p netwave`
 
 ## 4. python 绑定
 
-- [ ] 4.1 red→green：`py.detach` 补齐——`from_text`/`to_text`/`to_bytes` 释放 GIL（测试：解析期间他线程 ticker 计数 >0）；`from_bytes` 对不可变 `bytes` 零拷贝借用（持 `Py<PyBytes>` 引用），`bytearray`/`memoryview` 维持拷贝（测试断言可变 buffer 路径结果不变） 验证: `pnpm test:py`
+- [x] 4.1 red→green：`py.detach` 补齐——`from_text`/`to_text`/`to_bytes` 释放 GIL（测试：解析期间他线程 ticker 计数 >0）；`from_bytes` 对不可变 `bytes` 零拷贝借用（持 `Py<PyBytes>` 引用），`bytearray`/`memoryview` 维持拷贝（测试断言可变 buffer 路径结果不变） 验证: `pnpm test:py`
 
 ## 5. node 绑定
 
-- [ ] 5.1 red→green：`AsyncTask` 化——`fromText`/`fromBytes`/`toText`/`toBytes` 与 `z`/`y`/`g`/`h` getter 转 AsyncTask（**BREAKING**：JS 返回 Promise；测试改 await，断言执行期间 `setInterval` ticker 计数 >0 即事件循环不冻结）；Buffer 维持拷贝 验证: `pnpm test:node`
+- [x] 5.1 red→green：`AsyncTask` 化——`fromText`/`fromBytes`/`toText`/`toBytes` 与 `z`/`y`/`g`/`h` getter 转 AsyncTask（**BREAKING**：JS 返回 Promise；测试改 await，断言执行期间 `setInterval` ticker 计数 >0 即事件循环不冻结）；Buffer 维持拷贝 验证: `pnpm test:node`
 
 ## 6. browser 绑定
 

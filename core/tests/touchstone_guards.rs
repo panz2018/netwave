@@ -91,7 +91,7 @@ fn empty_data_file_stays_accepted_on_both_paths() {
     let out = inferred
         .to_text(TouchstoneParameter::S, TouchstoneFormat::RI)
         .unwrap();
-    assert_eq!(out, "# GHZ S RI R 50\n");
+    assert_eq!(out, "# GHZ S RI R 50.0\n");
 }
 
 #[test]

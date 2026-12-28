@@ -56,13 +56,41 @@ fn arg_opt_encoding(obj: Option<&str>) -> PyResult<Option<TouchstoneEncoding>> {
     obj.map(arg_ts_str::<TouchstoneEncoding>).transpose()
 }
 
-/// Read a bytes-like argument: `bytes`/`bytearray`/`memoryview` (the buffer
-/// protocol trio; a bare numpy array is deliberately not accepted — callers
-/// pass `arr.tobytes()`). `memoryview` is flattened via `.tobytes()`.
-fn arg_bytes(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
-    if let Ok(b) = obj.cast::<PyBytes>() {
-        return Ok(b.as_bytes().to_vec());
+/// A borrowed `(ptr, len)` slice of an immutable `bytes` object plus the
+/// strong reference keeping it alive across a GIL-released window.
+struct BorrowedBytes {
+    ptr: *const u8,
+    len: usize,
+    _keep: Py<PyBytes>,
+}
+// SAFETY: `bytes` objects are immutable and `_keep` holds a strong
+// reference, so the data cannot change or be freed while another thread
+// reads it.
+unsafe impl Send for BorrowedBytes {}
+
+impl BorrowedBytes {
+    fn new(b: &Bound<'_, PyBytes>) -> Self {
+        let data = b.as_bytes();
+        Self {
+            ptr: data.as_ptr(),
+            len: data.len(),
+            _keep: b.clone().unbind(),
+        }
     }
+    /// Rebuild the borrowed slice. Only called while `_keep` is alive.
+    fn as_slice(&self) -> &[u8] {
+        // SAFETY: the strong reference guarantees the bytes are alive and
+        // immutable for as long as this struct exists.
+        unsafe { std::slice::from_raw_parts(self.ptr, self.len) }
+    }
+}
+
+/// Copy a mutable bytes-like argument (`bytearray`/`memoryview`) into an
+/// owned buffer. Immutable `bytes` never reach here — `from_bytes` borrows
+/// them in place (zero-copy) before this helper runs. A bare numpy array is
+/// deliberately not accepted — callers pass `arr.tobytes()`). `memoryview`
+/// is flattened via `.tobytes()`.
+fn arg_bytes(obj: &Bound<'_, PyAny>) -> PyResult<Vec<u8>> {
     if let Ok(b) = obj.cast::<PyByteArray>() {
         return Ok(b.to_vec());
     }
@@ -321,13 +349,25 @@ impl Touchstone {
     }
 
     /// Parse Touchstone text. `nports` explicit, else inferred from the
-    /// `path` filename grammar; `path`'s stem becomes `name`.
+    /// `path` filename grammar; `path`'s stem becomes `name`. The GIL is
+    /// released during the parse (the text is moved into the detached
+    /// window; a Python str's UTF-8 view needs the GIL to obtain, so it
+    /// is owned once up front).
     #[staticmethod]
     #[pyo3(signature = (text, nports = None, path = None))]
-    fn from_text(text: &str, nports: Option<usize>, path: Option<&str>) -> PyResult<Self> {
-        CoreTouchstone::from_text(text, nports, path)
-            .map(|t| Touchstone(t, false))
-            .map_err(ts_err)
+    fn from_text(
+        py: Python<'_>,
+        text: &str,
+        nports: Option<usize>,
+        path: Option<&str>,
+    ) -> PyResult<Self> {
+        let owned = text.to_owned();
+        let owned_path = path.map(str::to_owned);
+        py.detach(move || {
+            CoreTouchstone::from_text(&owned, nports, owned_path.as_deref())
+                .map(|t| Touchstone(t, false))
+                .map_err(ts_err)
+        })
     }
 
     /// Parse raw bytes. `encoding` whitelists `"UTF-8"` and `"ISO-8859-1"`
@@ -336,6 +376,9 @@ impl Touchstone {
     /// falling back to ISO-8859-1. An explicit `encoding` is an
     /// instruction — decode failures raise, never silently switch encoding.
     /// Accepts `bytes`/`bytearray`/`memoryview` (buffer protocol).
+    /// Immutable `bytes` are borrowed in place (no input copy); the mutable
+    /// members (`bytearray`/`memoryview`) are copied first — another thread
+    /// could rewrite them while the GIL is released.
     #[staticmethod]
     #[pyo3(signature = (bytes, nports = None, path = None, encoding = None))]
     fn from_bytes(
@@ -345,9 +388,20 @@ impl Touchstone {
         path: Option<&str>,
         encoding: Option<&str>,
     ) -> PyResult<Self> {
-        let owned = arg_bytes(bytes)?;
         let enc = arg_opt_encoding(encoding)?;
         let owned_path = path.map(str::to_owned);
+        if let Ok(b) = bytes.cast::<PyBytes>() {
+            // Zero-copy borrow: the strong reference inside keeps the
+            // immutable object alive across the GIL-released window, so
+            // (ptr, len) stays valid and unmutated for the whole parse.
+            let borrowed = BorrowedBytes::new(b);
+            return py.detach(move || {
+                CoreTouchstone::from_bytes(borrowed.as_slice(), nports, owned_path.as_deref(), enc)
+                    .map(|t| Touchstone(t, false))
+                    .map_err(ts_err)
+            });
+        }
+        let owned = arg_bytes(bytes)?;
         py.detach(move || {
             CoreTouchstone::from_bytes(&owned, nports, owned_path.as_deref(), enc)
                 .map(|t| Touchstone(t, false))
@@ -563,16 +617,20 @@ impl Touchstone {
     }
 
     /// Render Touchstone text in `parameter`/`format` (shortest-roundtrip
-    /// numbers; `#` line uses the stored version).
-    fn to_text(&self, parameter: &str, format: &str) -> PyResult<String> {
+    /// numbers; `#` line uses the stored version). The GIL is released
+    /// during rendering (the pyclass borrow flag keeps the object safe from
+    /// concurrent mutation for the whole window).
+    fn to_text(&self, py: Python<'_>, parameter: &str, format: &str) -> PyResult<String> {
         let p = arg_ts_str::<TouchstoneParameter>(parameter)?;
         let f = arg_ts_str::<TouchstoneFormat>(format)?;
-        self.core()?.to_text(p, f).map_err(ts_err)
+        let inner = self.core()?;
+        py.detach(move || inner.to_text(p, f).map_err(ts_err))
     }
 
     /// Render and encode to `bytes`. `encoding` whitelists `"UTF-8"` and
     /// `"ISO-8859-1"` (same aliases as `from_bytes`); default UTF-8. Chars
-    /// beyond U+00FF raise under latin-1 instead of truncating.
+    /// beyond U+00FF raise under latin-1 instead of truncating. The GIL is
+    /// released during rendering; only the final wrap needs it back.
     #[pyo3(signature = (parameter, format, encoding = None))]
     fn to_bytes(
         &self,
@@ -584,7 +642,8 @@ impl Touchstone {
         let p = arg_ts_str::<TouchstoneParameter>(parameter)?;
         let f = arg_ts_str::<TouchstoneFormat>(format)?;
         let enc = arg_opt_encoding(encoding)?;
-        let bytes = self.core()?.to_bytes(p, f, enc).map_err(ts_err)?;
+        let inner = self.core()?;
+        let bytes = py.detach(move || inner.to_bytes(p, f, enc).map_err(ts_err))?;
         Ok(PyBytes::new(py, &bytes).unbind())
     }
 

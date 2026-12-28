@@ -14,7 +14,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 # Core is a pure math library: zero binding features. The python crate owns all
 # pyo3 code (including the unit enums that mirror core's) and stub annotations.
-netwave = { path = "../core", features = ["native-http"] }
+netwave = { path = "../core", features = ["native-http", "native-mmap"] }
 pyo3 = { version = "0.30", features = ["abi3-py310"] }
 numpy = "0.30"
 # from_url is async in core; the sync Python verb blocks on a

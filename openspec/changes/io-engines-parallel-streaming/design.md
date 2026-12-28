@@ -56,10 +56,12 @@ from_file ── mmap 直喂 ─┘   (私有)      to_file ── BufWriter<Fil
 
 ### 错误变体（公开枚举，BREAKING 已授权）
 
-- `TouchstoneError::Io { context, source }`（`#[from] std::io::Error`）：
+- `TouchstoneError::Io { context, source }`（显式 `map_err` 构造，thiserror
+  `#[from]` 与 context 互斥）：
   `to_file`/`from_file` 的 IO 错误不再塞 `Syntax{token}`。
 - `TouchstoneError::MemoryBudgetExceeded { points, budget_bytes }`：守卫触发。
-- 守卫精确制：native = pass-1 行数在分配 s 前检查；浏览器 = 逐块累计行数
+- 守卫精确制：检查点 = pass-1 行数在分配 s 前（native 构建预算为 None、
+  守卫不触发——native 无内存墙，已定裁决）；浏览器 = 逐块累计行数
   超预算即中止（`File.size` 仅用于明显荒谬文件的秒拒，非契约）。
 
 ## 绑定层
