@@ -547,12 +547,16 @@ describe("write_path and format_number edge shapes", () => {
   it("a signed-zero data value round-trips its sign in to_text", async () => {
     const m = await import("../../src/index.browser.ts");
     const f = await m.Frequency.fromF(new Float64Array([1e9]), m.FrequencyUnit.GHz);
-    // +0 and -0 in the data slots must render as "0" and "-0" respectively,
-    // so a write→read roundtrip preserves each sign bit.
+    // ryu renders +0 as "0.0" and -0 as "-0.0" (the same literals core locks in
+    // `to_text_uses_ryu_literals`), so a write→read roundtrip keeps each sign.
     const ts = await m.Touchstone.fromData(f, new Float64Array([0, -0]), [50], "S");
     const text = await ts.toText("S", "RI");
-    expect(text).toMatch(/\s-0(\s|$)/);
-    expect(text).toMatch(/\s0(\s|$)/);
+    expect(text).toMatch(/\s-0\.0(\s|$)/);
+    expect(text).toMatch(/\s0\.0(\s|$)/);
+    const back = await m.Touchstone.fromText(text, 1);
+    const values: Float64Array = (await back.data("S", "RI")).values;
+    expect(values.some((v) => Object.is(v, -0))).toBe(true);
+    await back.drop();
     await ts.drop();
     await f.drop();
   });
