@@ -47,6 +47,8 @@
 - [ ] 7.1 `check_verbs.py`：动词集加 `toWritable` 并建浏览器独有清单豁免（铁律十二 MODIFIED 口径：core/python/node 三端相等 + 浏览器 = 三端 ∪ 登记清单）；三端动词集其余成员零漂移 验证: `pnpm check`
 - [ ] 7.2 cross-binding 对拍：四端对同一脏语料（CRLF/隔行注释/tab/MA/DB/乱序）`from_*`→`to_*` 输出逐字节等；node 全 Promise 化后对拍脚本同步 await 验证: `pnpm test:cross`
 - [ ] 7.3 spec delta 核对：`openspec validate io-engines-parallel-streaming --strict` 通过（铁律八/十二 MODIFIED 全量 scenario 复制无遗漏） 验证: `openspec validate io-engines-parallel-streaming --strict`
+- [x] 7.4 green：浏览器覆盖率链的静默退出改造成"失败即报"（已定裁决 `chain-failure-must-speak`）——`.ll` 取值命令零命中时**赋值语句自身失败**，`set -e` 在守卫之前静默中止（CI run #274 browser windows-latest：139 测试全绿、零输出、退出码 1，守卫成死代码），现加 `|| true` 使既有守卫的人话提示可达，并置 `set -Eeuo pipefail` + ERR trap 打印失败行号与命令；Windows 真因 MUST 待该报出后再定，禁硬猜（LL-099）；证据：`bash -n browser/scripts/test.sh` 通过，受控样例双向复现（零命中→打印守卫句；命令替换失败→打印行号与命令） 验证: `pnpm test:browser`
+- [x] 7.5 green：任务闸门同型缺陷一并修掉（已定裁决 `gate-failure-must-speak`）——`scripts/check_tasks.py` 的 `run_command` 原把 `capture_output=True` 的输出丢弃、只回传退出码，验证命令红了只剩 `exit 101`；现非零退出打印命令原文与该命令输出尾部（末 40 行、每行截 300 字），成功零输出，判定口径不变。证据：4 条新单测先红（3 failed）后绿（36 passed），真实红场景受控复现报出 `line 7: LLVM_BIN: unbound variable` 与未完成任务号，演示目录已清 验证: `pnpm check:py`
 
 ## 8. 收尾闸门（apply guidance 全集）
 

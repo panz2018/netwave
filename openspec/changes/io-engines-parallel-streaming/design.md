@@ -105,3 +105,28 @@ TS 泵/worker 池调度属 worker 协议层（消息搬运与背压），无数�
 
 各端独立可回滚：core 引擎由私有函数承载，公开动词是薄包装，revert 即回
 现状；闸门豁免（check_verbs）与错误变体随 revert 一并退役。
+
+## 账本一换一（LL→去向映射，判据证据）
+
+新增 LL-124 的净增预算按「同 change 内退役/收缩」付账（不留常驻副本）：
+
+- **LL-020 退役**（判据 2 已门禁化）：`#[coverage(off)]` 由编译器拦——受控样例跑
+  `rustc +1.100 --edition 2021` 报 E0658（the coverage attribute is an
+  experimental feature），退出码 1；条目自陈 `cargo build` 即红。正文与 INDEX
+  行删除，`ci.md` 的"即 LL-020"指针同批删（除该指针外全仓零入链，`check_ll_refs`
+  口径下归档区不计）。
+- **LL-005 收缩**（13 行 → 8 行）：删事故叙述与"闸门还没建
+  `check_artifact_commands.py`"的过时陈述。文档侧去向 `scripts/check_commands.py`
+  （`check:meta` 内，CI lint 格必跑），红保护单测 `test_fake_script_is_red`、
+  `test_dash_c_fake_script_is_red`、`test_recursive_flag_fake_script_is_red`、
+  `test_dash_c_missing_package_is_red`；保留判定写明闸门扫不到对话命令与参数语义。
+- **LL-124 新增**（`core.md` + `INDEX.md`）：本轮并行写出死锁修复的复发检测；
+  带保留判定（单测只钉本仓这一处调用点，无静态检查可识别通道建立位置）。
+- **顺手修两处过时**（不计入退役，属正文纠错）：LL-076 的"复发检测"与"保留判定"
+  曾把同一句 `skip =` 变体清单抄两遍（删重复），且其单测指针
+  `scripts/tests/test_repository.py` 在 `e247cf1`（tests 按域镜像）后已迁至
+  `scripts/tests/versions/lib/test_repository.py`，指针同步改到现存路径。
+- **LL-115 否决退役**（判据不成立，记此防复发）：该条自带保留判定——pre-commit 钩子
+  可被 `-n` 绕过，新机器 `hooksPath` 未装的首次核对仍靠 review；本轮确有一笔提交在
+  `pnpm check` 红时进去，残留风险为真，不得判为"已门禁化"。钩子本身有效（受控死链下
+  `git hook run pre-commit` 退出码 1）。

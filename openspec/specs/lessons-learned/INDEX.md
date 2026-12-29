@@ -18,7 +18,6 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-017 | typescript | napi/wasm 绑定实现细节与坑                                                                                    |
 | LL-018 | oracle     | golden 数据只由 `gen_golden.py` 再生，禁手改                                                                  |
 | LL-019 | core       | 触碰 core 后重建全部绑定再对拍                                                                                |
-| LL-020 | core       | `#[coverage(off)]` 是 nightly-only，stable 禁用                                                               |
 | LL-021 | core       | 真实基准必须 `black_box` 包裹输入输出                                                                         |
 | LL-023 | python     | 改 core 后先 maturin develop；缓存异常全清重建                                                                |
 | LL-024 | typescript | 改 core 后重建 node/wasm 再测试                                                                               |
@@ -84,3 +83,4 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-121 | docs       | 散文抄机器拥有的清单（锚点枚举/覆盖率范围/报告清单）必漂移，只留指向真相源的指针不抄枚举                      |
 | LL-122 | workflow   | openspec delta 不能删/改 Scenario（omits/present-in-both），此类改动走 sync 直改主 spec，改前 grep 锚点零入链 |
 | LL-123 | typescript | wasm32 stable 下 panic 不可 catch，注册表对 core 调用 MUST take-out（先取出再调），存活有界禁写无限           |
+| LL-124 | core       | 有界通道两端须同 `thread::scope` 建立，接收端提前退出即永久死锁                                               |

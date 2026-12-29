@@ -284,7 +284,7 @@
   region，宏展开 wrapper 的实例计数不并回该行，结构性不可命中；曾误提
   硬编码行号豁免与 nightly `coverage(off)` 两案，均被人工驳回
 - 规则：llvm-cov 无稳定行级排除手段（不认 lcov-perl 的 `LCOV_EXCL_*`，
-  过滤器只有文件名/函数名 regex，`#[coverage(off)]` nightly-only 即 LL-020），
+  过滤器只有文件名/函数名 regex，`#[coverage(off)]` 属 nightly-only），
   宏属性行豁免 MUST 落阅卷脚本模式驱动：三重条件（该行缺命中 + 源码行
   匹配 `#[pymethods]`/`#[napi` + 下方首个代码行以 `impl` 开头），禁硬编码
   行号；源码读不到的缺行 MUST NOT 豁免（照常报红）；豁免行打印附理由

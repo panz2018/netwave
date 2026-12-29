@@ -100,11 +100,10 @@
   `scripts/versions/lib/` 单一来源（`repository.SKIP_DIRS`、
   `version.parse_version`），门面与后续域收编一律引用，禁止再抄一份
 - 复发检测：`SKIP_DIRS` 唯一性已落闸门 `scripts/check_py.py`（全仓顶层赋值
-  ≠1 处即红）；`skip =` 变体清单与第二套版本解析实现仍靠 review grep
-  （`semver`/`parse_ver`/`_semver`）打回；
-  `scripts/tests/test_repository.py::test_skip_dirs_cover_build_outputs`
-  钉住集合内容
-- 保留判定：`check_py.py` 只钉 `SKIP_DIRS` 唯一性，`skip =` 变体清单与第二套版本解析实现仍靠 review grep
+  ≠1 处即红）；集合内容由 `scripts/tests/versions/lib/test_repository.py` 的
+  `test_skip_dirs_cover_build_outputs` 钉住
+- 保留判定：闸门只钉 `SKIP_DIRS` 唯一性；`skip =` 变体清单与第二套版本解析实现
+  （grep `semver`/`parse_ver`/`_semver`）仍靠 review 打回
 
 ### LL-080 spec 里的"必须配套升级"规矩须有官方出处或实测，否则删除
 

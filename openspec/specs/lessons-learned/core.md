@@ -20,12 +20,6 @@
 - 保留判定：`test_cross.sh` 自陈 never rebuilds，陈旧产物对拍反而通过，先重建纪律仍靠 review
 - 复发检测：`pnpm test:cross` 前置于对拍；review 核对重建步骤
 
-### LL-020 `#[coverage(off)]` 是 nightly-only
-
-- 犯过：误加致 stable 工具链编译失败（rust-toolchain.toml 钉 stable）
-- 规则：stable 下禁用 `#[coverage(off)]`；本 crate 当前无覆盖率豁免
-- 复发检测：`cargo build` 即红；review Standards 轴 grep
-
 ### LL-021 真实基准必须 `black_box` 包裹输入输出
 
 - 犯过：未包裹被优化器折叠，数字失真（真实基准落地时适用）
@@ -105,3 +99,14 @@
   每频点矩阵连续；③ rayon 沿大轴 `nfreq` 切分负载均衡。代价（单条 trace
   跨步）属显示/IO 路径，非热路径。改布局前必读本节
 - 复发检测：布局变更提案 review 时核对是否重新论证这三条理由（Standards 轴）
+
+### LL-124 有界通道两端须同 `thread::scope` 建立，否则接收端提前退出即死锁
+
+- 犯过：并行写出把 `(tx, rx) = sync_channel(8)` 建在 `thread::scope` **外**——接收端
+  （主线程）写 sink 失败 `?` 提前返回时，scope 要先 join 完 worker 才 drop `rx`，
+  worker 塞满 8 张后阻塞在 `send`，双向互等：不报错不返回。旧测试只 2 线程塞不满通道
+- 规则：跨线程有界通道两端 MUST 在同一 `thread::scope` 闭包内建立（错误路径的
+  `?` 当场 drop 接收端）；worker MUST 把 `send` 失败当"接收端已走"立即停手
+- 复发检测：可门禁化——待落（无静态检查识别通道建立位置）；现状由
+  `pooled_write_reports_a_failing_sink_without_deadlocking` 承载（旧形状必卡死）
+- 保留判定：该单测只钉本仓这一处调用点，新代码再建同类通道不会被拦

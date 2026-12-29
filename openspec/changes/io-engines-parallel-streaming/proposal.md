@@ -178,3 +178,17 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
   EBADF/EACCES 因句柄是自己刚只读打开的不可能；Windows 上无外部触发法
   （NTFS 单文件上限 16TB < 进程地址空间 128TB，可打开的特殊对象大小均报
   0 被 memmap2 短路），故用注入而非造文件。
+
+## 机器化判定
+
+- LL-124：`pnpm test:rs`（载体 `pooled_write_reports_a_failing_sink_without_deadlocking`，旧通道形状下必卡死；识别通道建立位置的静态检查未落，残留面见该条保留判定）
+- `chain-failure-must-speak`：CI 链条 MUST NOT 静默退出——`VAR="$(cmd)"` 形式下
+  命令零命中即赋值失败，`set -e` 在脚本自己的守卫之前中止，红格只剩"退出码 1、
+  零输出"（run #274 browser windows-latest 实测：139 测试全绿仍红）。取值命令
+  MUST 加 `|| true` 让既有守卫可达，链入口 MUST 置 `set -Eeuo pipefail` + ERR
+  trap 打印失败行号与命令；本机复现不了的 Windows 真因待报出后再定，禁硬猜。
+- `gate-failure-must-speak`：任务闸门 MUST NOT 只报退出码——`check_tasks.py` 复跑
+  验证命令时把 `capture_output=True` 拿到的输出丢弃、只回传 returncode，红格只剩
+  "exit 101" 无位置无原因（本轮实测：浏览器链在闸门序列里退 101，原样复现 4 次
+  全绿，30 分钟定不了根因）。非零退出 MUST 打印命令原文与该命令输出尾部，成功
+  MUST 保持静默；判定口径（非零即未完成）不变。
