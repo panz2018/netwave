@@ -166,3 +166,15 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
 - `round-scope-ci-green`：本轮范围 = 修 CI run #273 的红（用户原话"本轮是要
   修复github action中的错误"）；自适应参数、pass-1 扫描并行化与 1/100 时间
   内存目标移出本轮，由后续 change 承载。
+- `mmap-refusal-injection`：映射失败 MUST NOT 退回普通读——快办法实测
+  1.34s/私有峰值 1142MiB（整读为 1.42s/2591MiB），退路等于再养一套读实现。
+  改把映射步骤抽成调用方供给的参数（私有 `map_file` 收
+  `FnOnce(&File) -> io::Result<Mmap>`，`from_file` 降为薄包装），单测注入
+  必失败映射器覆盖错误臂：三平台确定性触发（实测该行区段 1/6→6/6）、
+  零运行时开销、不开阅卷豁免。实证"系统为什么拒绝映射"（mmap(2) ERRORS
+  逐条对到本调用）：真会碰到的只有 ENODEV（`/sys` 文件、目录句柄，本机
+  实测复现）与 ENOMEM（超大稀疏文件、内存耗尽，本机实测复现）；EINVAL
+  （长度 0/未对齐）由 memmap2 内部处理（unix.rs:150、windows.rs:168），
+  EBADF/EACCES 因句柄是自己刚只读打开的不可能；Windows 上无外部触发法
+  （NTFS 单文件上限 16TB < 进程地址空间 128TB，可打开的特殊对象大小均报
+  0 被 memmap2 短路），故用注入而非造文件。

@@ -2268,32 +2268,52 @@ impl Touchstone {
         nports: Option<usize>,
         encoding: Option<TouchstoneEncoding>,
     ) -> Result<Self, TouchstoneError> {
+        #[cfg(feature = "native-mmap")]
+        // SAFETY: opened read-only and held for the whole parse; an external
+        // truncate mid-parse surfaces as SIGBUS.
+        return Self::map_file(path, nports, encoding, |file| unsafe {
+            memmap2::Mmap::map(file)
+        });
+        #[cfg(not(feature = "native-mmap"))]
+        return Self::read_file(path, nports, encoding);
+    }
+
+    /// `from_file` with the mapping step supplied by the caller.
+    #[cfg(feature = "native-mmap")]
+    fn map_file<M>(
+        path: &str,
+        nports: Option<usize>,
+        encoding: Option<TouchstoneEncoding>,
+        map: M,
+    ) -> Result<Self, TouchstoneError>
+    where
+        M: FnOnce(&std::fs::File) -> Result<memmap2::Mmap, std::io::Error>,
+    {
         let io_err =
             |context: String, source: std::io::Error| TouchstoneError::Io { context, source };
-        #[cfg(feature = "native-mmap")]
-        {
-            let file =
-                std::fs::File::open(path).map_err(|e| io_err(format!("opening {path:?}"), e))?;
-            let mapped = if file.metadata().map(|m| m.len() == 0).unwrap_or(false) {
-                None
-            } else {
-                // SAFETY: opened read-only and held for the whole parse;
-                // an external truncate mid-parse surfaces as SIGBUS.
-                Some(
-                    unsafe { memmap2::Mmap::map(&file) }
-                        .map_err(|e| io_err(format!("mapping {path:?}"), e))?,
-                )
-            };
-            let bytes: &[u8] = mapped.as_deref().unwrap_or(&[]);
-            let src = Self::byte_source(bytes, encoding)?;
-            Self::parse_body(src, nports, Some(path))
-        }
-        #[cfg(not(feature = "native-mmap"))]
-        {
-            let bytes = std::fs::read(path).map_err(|e| io_err(format!("reading {path:?}"), e))?;
-            let src = Self::byte_source(&bytes, encoding)?;
-            Self::parse_body(src, nports, Some(path))
-        }
+        let file = std::fs::File::open(path).map_err(|e| io_err(format!("opening {path:?}"), e))?;
+        let mapped = if file.metadata().map(|m| m.len() == 0).unwrap_or(false) {
+            None
+        } else {
+            let mm = map(&file).map_err(|e| io_err(format!("mapping {path:?}"), e))?;
+            Some(mm)
+        };
+        let bytes: &[u8] = mapped.as_deref().unwrap_or(&[]);
+        let src = Self::byte_source(bytes, encoding)?;
+        Self::parse_body(src, nports, Some(path))
+    }
+
+    #[cfg(not(feature = "native-mmap"))]
+    fn read_file(
+        path: &str,
+        nports: Option<usize>,
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<Self, TouchstoneError> {
+        let io_err =
+            |context: String, source: std::io::Error| TouchstoneError::Io { context, source };
+        let bytes = std::fs::read(path).map_err(|e| io_err(format!("reading {path:?}"), e))?;
+        let src = Self::byte_source(&bytes, encoding)?;
+        Self::parse_body(src, nports, Some(path))
     }
 
     pub fn nports(&self) -> u32 {
@@ -2416,6 +2436,26 @@ mod tests {
             msg.contains("native") && msg.contains("python/node"),
             "error points at the native builds: {msg}"
         );
+    }
+
+    #[cfg(feature = "native-mmap")]
+    #[test]
+    fn from_file_reports_a_refused_mapping() {
+        // No platform can make the OS refuse a mapping from a test.
+        let dir = std::env::temp_dir().join("netwave_map_refused");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("dut.s1p");
+        std::fs::write(&path, b"# GHZ S RI R 50\n1.0 0.1 0.2\n").unwrap();
+        let err = Touchstone::map_file(path.to_str().unwrap(), None, None, |_| {
+            Err(std::io::Error::other("refused"))
+        })
+        .unwrap_err();
+        assert!(
+            matches!(&err, TouchstoneError::Io { context, .. }
+                if context.contains("mapping") && context.contains("dut.s1p")),
+            "a refused mapping is an IO error naming the path: {err}"
+        );
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
