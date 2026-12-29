@@ -11,10 +11,14 @@
 
 ## 2. core：输出引擎（先 red 后 green）
 
-- [ ] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"`（实测未达：本行前半句的并行前提不成立——语料 20_000 点低于写出实际并行阈值，`to_text_parallel_matches_narrowed_affinity_bit_exact` 比的是串行 vs 串行，`write_body` 多核分支零执行；随并行阈值裁决重做） 验证: `cargo test -p netwave to_text`
+- [x] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"`（前次假勾已订正：语料 20_000 点低于 `ROW_CHUNK=32_768`，两侧都走串行、多核分支零执行；语料改 40_000 点后父进程真进并行臂，`taskset -c 0` 子进程走串行，比对成立） 验证: `cargo test -p netwave to_text`
 - [x] 2.2 green：实现私有 `write_body<W: io::Write>`（AtomicUsize 窃取 + `sync_channel` 背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 退化为 Vec sink 薄包装；改写硬编码字面量断言（`1`→`1.0`、大写 `E`、`-0`→`-0.0`，约 8 处） 验证: `cargo test -p netwave to_text`
 - [x] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 输出与 `to_file(path, S)→z()` 全量路径逐字节等（变换融合不改输出）；`handle-close-on-error` 失败测试——对只读目录/满盘模拟路径 `to_file` 报错后，同一路径立即重写与删除均成功（句柄已随错误路径 Drop 关闭） 验证: `cargo test -p netwave to_file`
 - [x] 2.4 green：`to_file` = `File::create` + `BufWriter` → File sink 流式直写；parameter≠S 时域变换融进 worker（栈上逐点变换，零中间域缓冲）；编码热路径零转码、头部注释 `CharNotLatin1` 先于首字节失败 验证: `cargo test -p netwave to_file`
+- [x] 2.5 green：写出驱动统一（已定裁决 `write-driver-unify`）——单核与多核共用 `render_chunk` 渲染器与 `flush_prefix` 块序落盘状态机，删串行臂的整文件物化（单核导出的额外内存由"整个输出文件大小"降到一个块）；`ROW_CHUNK` 提为模块常量供两驱动共用 验证: `cargo test -p netwave to_text`
+- [x] 2.6 green：写出通道改在 `thread::scope` 体内创建（已定裁决 `channel-scope-drop`）——写失败的 `?` 早退先 drop 接收端再 join worker；实测通道建在 scope 外时并行导出遇写失败永久死锁（12 块 > `sync_channel(8)` 深度复现），加两测锁死：小语料走串行、12×`ROW_CHUNK` 点语料走并行 验证: `cargo test -p netwave failing_sink`
+- [x] 2.7 green：`check_budget` 改收 `Option<u64>`、调用点无条件执行（已定裁决 `budget-guard-call-site`）——native 构建每次解析都踩守卫行，预算语义不变（`None` = 不设上限），`None` 与溢出语料各加单测 验证: `cargo test -p netwave budget`
+- [ ] 2.8 red（待裁决）：`core/src/touchstone.rs` mmap 失败臂（`Mmap::map` 的 `map_err` 行）覆盖率缺行——跨平台无确定性触发法（空文件已提前分流、稀疏文件要超 128 TiB 地址空间），处置待裁决：mmap 失败退回普通读（错误臂消失）或阅卷器新增模式驱动豁免类；这是 `round-scope-ci-green` 口径下唯一遗留缺行，裁决前 rust 四格覆盖率 1728/1729 仍红 验证: `python3 scripts/coverage_gate.py coverage/coverage-core.json 100`
 
 ## 3. core：错误变体与守卫
 

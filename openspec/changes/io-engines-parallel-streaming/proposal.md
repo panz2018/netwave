@@ -151,3 +151,18 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
   SharedArrayBuffer（旧稿改判）。
 - `toWritable`：浏览器独有真流式导出动词（TS 泵 + core 既有块函数出口），
   `check_verbs.py` 加浏览器独有豁免。
+- `write-driver-unify`：单核与多核共用一套写出实现（用户原话"单核的代码要
+  跟多个代码一样，就是一个函数参数的事情"）——`render_chunk` 是唯一渲染器、
+  `flush_prefix` 是唯一块序落盘状态机，`workers == 1` 只改驱动不改语义；
+  MUST NOT 再存在"串行先把整个输出物化再一次性写"的第二套实现（实测它让
+  单核导出的额外内存等于整个输出文件大小）。
+- `channel-scope-drop`：写出通道 MUST 在 `thread::scope` 体内创建，使写失败的
+  `?` 早退先 drop 接收端、再 join worker。实证：通道建在 scope 外时接收端随
+  外层帧存活，块数超过 `sync_channel` 深度后 worker 永堵，并行导出遇写失败
+  挂死（`pooled_write_reports_a_failing_sink_without_deadlocking` 复现）。
+- `budget-guard-call-site`：`check_budget` 收 `Option<u64>`、调用点无条件执行，
+  使 native 构建每次解析都踩守卫行；预算语义不变（`None` = 不设上限）——
+  feature 门控的 `if let Some` 调用点在 native 覆盖率口径下构造性不可达。
+- `round-scope-ci-green`：本轮范围 = 修 CI run #273 的红（用户原话"本轮是要
+  修复github action中的错误"）；自适应参数、pass-1 扫描并行化与 1/100 时间
+  内存目标移出本轮，由后续 change 承载。

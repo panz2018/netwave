@@ -610,10 +610,9 @@ impl<T: Copy> SyncCell<T> {
     }
 }
 
-/// Worker count for parallel parse passes: 1 below the spawn threshold
-/// (8k points), else hardware parallelism capped so each worker gets at
-/// least 1024 rows. Single-CPU and wasm builds report 1 and run inline —
-/// no thread is spawned there.
+/// Worker count for the parallel passes (fill and write): 1 below the spawn
+/// threshold (8k points), else hardware parallelism capped so each worker gets
+/// at least 1024 rows. Single-CPU and wasm builds report 1 and run inline.
 fn parse_workers(n: usize) -> usize {
     if n < 8192 {
         return 1;
@@ -629,6 +628,9 @@ thread_local! {
     // observability of which parse path a document took.
     static PARSE_PATH: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
 }
+
+/// Rows per rendered chunk: both write drivers slice rows with this bound.
+const ROW_CHUNK: usize = 32_768;
 
 /// Per-request render context shared across write workers (all fields Copy).
 #[derive(Clone, Copy)]
@@ -718,9 +720,11 @@ impl Touchstone {
         let option = scan.option.take().expect("option checked above");
         // Memory guard: the pass-1 row count is checked against the build's
         // s-body budget before any allocation (None on native = no guard).
-        if let Some(budget) = crate::constants::S_BODY_BUDGET_BYTES {
-            Self::check_budget(scan.rows.len(), block, budget)?;
-        }
+        Self::check_budget(
+            scan.rows.len(),
+            block,
+            crate::constants::S_BODY_BUDGET_BYTES,
+        )?;
         // Data-token errors precede every structural error, so fill runs first.
         let (mut f_raw, mut s) = Self::fill_rows(bytes, &scan.rows, block, option.format)?;
         let nports = nports_arg.unwrap_or_else(|| {
@@ -735,17 +739,25 @@ impl Touchstone {
     }
 
     /// Pass-1 guard: reject a row count whose s body (`rows × block × 8`
-    /// bytes) would exceed `budget_bytes`. Checked arithmetic: a product
-    /// that overflows any width is by definition over budget.
-    fn check_budget(rows: usize, block: usize, budget_bytes: u64) -> Result<(), TouchstoneError> {
+    /// bytes) would exceed `budget_bytes`; no budget (native builds carry no
+    /// memory wall) accepts any row count. Checked arithmetic: a product that
+    /// overflows any width is by definition over budget.
+    fn check_budget(
+        rows: usize,
+        block: usize,
+        budget_bytes: Option<u64>,
+    ) -> Result<(), TouchstoneError> {
+        let Some(budget) = budget_bytes else {
+            return Ok(());
+        };
         let over = (rows as u128)
             .checked_mul(block as u128)
             .and_then(|r| r.checked_mul(8))
-            .is_none_or(|need| need > budget_bytes as u128);
+            .is_none_or(|need| need > budget as u128);
         if over {
             return Err(TouchstoneError::MemoryBudgetExceeded {
                 points: rows,
-                budget_bytes,
+                budget_bytes: budget,
             });
         }
         Ok(())
@@ -2044,7 +2056,6 @@ impl Touchstone {
             .f_scaled()
             .expect("owned axis, never dropped");
         let npoints = f.len();
-        const ROW_CHUNK: usize = 32_768;
         let nchunks = npoints.div_ceil(ROW_CHUNK);
         let workers = parse_workers(npoints).min(nchunks.max(1));
         let ctx = RowCtx {
@@ -2053,80 +2064,93 @@ impl Touchstone {
             n,
             z0: &self.z0,
         };
-        if workers <= 1 {
-            let mut buf = ryu::Buffer::new();
-            let mut scratch = Vec::with_capacity(block);
-            let mut out = Vec::with_capacity(npoints * (block + 1) * 8);
-            for i in 0..npoints {
-                let row = &mut RowBuf {
-                    ryu_buf: &mut buf,
-                    out: &mut out,
-                    scratch: &mut scratch,
-                };
-                Self::render_row_fused(&ctx, row, f[i], &self.s[i * block..(i + 1) * block]);
+        let mut staged: std::collections::BTreeMap<usize, Vec<u8>> =
+            std::collections::BTreeMap::new();
+        let mut expect = 0usize;
+        if workers == 1 {
+            for ci in 0..nchunks {
+                let rows = Self::chunk_rows(ci, npoints);
+                let bytes = Self::render_chunk(&ctx, &f, &self.s, rows, block);
+                staged.insert(ci, bytes);
+                Self::flush_prefix(&mut sink, &mut staged, &mut expect)?;
             }
-            return sink.write_all(&out).map_err(Self::write_io_err);
+        } else {
+            let next = std::sync::atomic::AtomicUsize::new(0);
+            let (f, s) = (&f, self.s.as_slice());
+            std::thread::scope(|sc| -> Result<(), TouchstoneError> {
+                // Channel built inside the scope body: an early `?` below then
+                // drops the receiver before join, waking a blocked worker.
+                let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(8);
+                for _ in 0..workers {
+                    let tx = tx.clone();
+                    let next = &next;
+                    sc.spawn(move || {
+                        loop {
+                            let ci = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                            if ci >= nchunks {
+                                break;
+                            }
+                            let rows = Self::chunk_rows(ci, npoints);
+                            let bytes = Self::render_chunk(&ctx, f, s, rows, block);
+                            // A failed send means the receiver is gone: stop.
+                            if tx.send((ci, bytes)).is_err() {
+                                break;
+                            }
+                        }
+                    });
+                }
+                drop(tx);
+                while expect < nchunks {
+                    // Workers send every chunk they take or stop on a closed
+                    // channel, so the receiver cannot drain early.
+                    let (ci, bytes) = rx.recv().expect("one chunk per row block");
+                    staged.insert(ci, bytes);
+                    Self::flush_prefix(&mut sink, &mut staged, &mut expect)?;
+                }
+                Ok(())
+            })?;
         }
-        let next = std::sync::atomic::AtomicUsize::new(0);
-        let (f, s) = (&f, self.s.as_slice());
-        let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(8);
-        let (r, written) = std::thread::scope(|sc| -> (Result<(), TouchstoneError>, usize) {
-            for _ in 0..workers {
-                let tx = tx.clone();
-                let next = &next;
-                sc.spawn(move || {
-                    let mut buf = ryu::Buffer::new();
-                    let mut scratch = Vec::with_capacity(block);
-                    loop {
-                        let ci = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        if ci >= nchunks {
-                            break;
-                        }
-                        let lo = ci * ROW_CHUNK;
-                        let hi = (lo + ROW_CHUNK).min(npoints);
-                        let mut out = Vec::with_capacity((hi - lo) * (block + 1) * 8);
-                        for i in lo..hi {
-                            let row = &mut RowBuf {
-                                ryu_buf: &mut buf,
-                                out: &mut out,
-                                scratch: &mut scratch,
-                            };
-                            Self::render_row_fused(&ctx, row, f[i], &s[i * block..(i + 1) * block]);
-                        }
-                        if tx.send((ci, out)).is_err() {
-                            break;
-                        }
-                    }
-                });
-            }
-            drop(tx);
-            // Out-of-order chunks wait in a map; only the contiguous prefix
-            // reaches the sink, so the file order never depends on timing.
-            let mut pending: std::collections::BTreeMap<usize, Vec<u8>> =
-                std::collections::BTreeMap::new();
-            let mut expect = 0usize;
-            while expect < nchunks {
-                match rx.recv() {
-                    Ok((ci, bytes)) => {
-                        pending.insert(ci, bytes);
-                    }
-                    Err(_) => break,
-                }
-                while let Some(bytes) = pending.remove(&expect) {
-                    if let Err(e) = sink.write_all(&bytes) {
-                        return (Err(Self::write_io_err(e)), expect);
-                    }
-                    expect += 1;
-                }
-            }
-            (Ok(()), expect)
-        });
-        r?;
-        if written != nchunks {
-            return Err(TouchstoneError::Io {
-                context: "writing touchstone rows".to_owned(),
-                source: std::io::Error::from(std::io::ErrorKind::BrokenPipe),
-            });
+        Ok(())
+    }
+
+    /// Row range owned by chunk `ci`: the one source of chunk boundaries.
+    fn chunk_rows(ci: usize, npoints: usize) -> std::ops::Range<usize> {
+        let lo = ci * ROW_CHUNK;
+        lo..(lo + ROW_CHUNK).min(npoints)
+    }
+
+    /// Render `rows` into bytes; both write drivers call only this renderer.
+    fn render_chunk(
+        ctx: &RowCtx<'_>,
+        f: &[f64],
+        s: &[f64],
+        rows: std::ops::Range<usize>,
+        block: usize,
+    ) -> Vec<u8> {
+        let mut out = Vec::with_capacity(rows.len() * (block + 1) * 8);
+        let mut buf = ryu::Buffer::new();
+        let mut scratch = Vec::with_capacity(block);
+        for i in rows {
+            let row = &mut RowBuf {
+                ryu_buf: &mut buf,
+                out: &mut out,
+                scratch: &mut scratch,
+            };
+            Self::render_row_fused(ctx, row, f[i], &s[i * block..(i + 1) * block]);
+        }
+        out
+    }
+
+    /// Hand staged chunks to the sink: only the contiguous index prefix
+    /// advances, so out-of-order rendering changes nothing.
+    fn flush_prefix<W: std::io::Write>(
+        sink: &mut W,
+        staged: &mut std::collections::BTreeMap<usize, Vec<u8>>,
+        expect: &mut usize,
+    ) -> Result<(), TouchstoneError> {
+        while let Some(bytes) = staged.remove(expect) {
+            sink.write_all(&bytes).map_err(Self::write_io_err)?;
+            *expect += 1;
         }
         Ok(())
     }
@@ -2380,8 +2404,11 @@ mod tests {
     #[test]
     fn budget_guard_accepts_within_and_rejects_over() {
         // 100 rows × block 2 × 8 bytes = 1600 needed.
-        assert!(Touchstone::check_budget(100, 2, 1600).is_ok(), "exact fit");
-        let err = Touchstone::check_budget(101, 2, 1600).unwrap_err();
+        assert!(
+            Touchstone::check_budget(100, 2, Some(1600)).is_ok(),
+            "exact fit"
+        );
+        let err = Touchstone::check_budget(101, 2, Some(1600)).unwrap_err();
         let msg = err.to_string();
         assert!(msg.contains("101"), "error quotes the exact points: {msg}");
         assert!(msg.contains("1600"), "error quotes the budget: {msg}");
@@ -2392,9 +2419,16 @@ mod tests {
     }
 
     #[test]
+    fn budget_guard_without_budget_accepts_every_row_count() {
+        // Native builds hand the guard `None`: no ceiling, not even overflow.
+        assert!(Touchstone::check_budget(usize::MAX, usize::MAX, None).is_ok());
+    }
+
+    #[test]
     fn budget_guard_multiply_never_overflows() {
         // rows × block × 8 overflows u64; the guard must reject, not panic.
-        let err = Touchstone::check_budget(usize::MAX, usize::MAX, 2_500_000_000).unwrap_err();
+        let err =
+            Touchstone::check_budget(usize::MAX, usize::MAX, Some(2_500_000_000)).unwrap_err();
         assert!(matches!(
             err,
             TouchstoneError::MemoryBudgetExceeded {
@@ -2416,6 +2450,80 @@ mod tests {
     #[test]
     fn wasm_budget_build_caps_at_2_5_gib() {
         assert_eq!(crate::constants::S_BODY_BUDGET_BYTES, Some(2_500_000_000));
+    }
+
+    /// Sink whose first `ok_writes` calls succeed; every call after that fails.
+    struct FailAfterWrites {
+        ok_writes: usize,
+        written: usize,
+    }
+
+    impl std::io::Write for FailAfterWrites {
+        fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+            if self.ok_writes == 0 {
+                return Err(std::io::Error::from(std::io::ErrorKind::WriteZero));
+            }
+            self.ok_writes -= 1;
+            self.written += buf.len();
+            Ok(buf.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn one_port_sweep(npoints: usize) -> Touchstone {
+        let f = crate::frequency::Frequency::from_f(
+            (0..npoints).map(|i| i as f64).collect(),
+            crate::frequency::FrequencyUnit::Hz,
+        );
+        let s = vec![0.25; npoints * 2];
+        Touchstone::from_data(&f, &s, &[50.0], TouchstoneParameter::S, "", "").unwrap()
+    }
+
+    #[test]
+    fn inline_write_reports_a_failing_sink() {
+        // Rows render on the calling thread: a failing sink surfaces as Io.
+        let mut sink = FailAfterWrites {
+            ok_writes: 1,
+            written: 0,
+        };
+        let err = two_port_z()
+            .write_body(
+                TouchstoneParameter::S,
+                TouchstoneFormat::RI,
+                Some(TouchstoneEncoding::Utf8),
+                &mut sink,
+            )
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("writing touchstone"), "{msg}");
+        assert!(sink.written > 0, "the header must reach the sink first");
+        // A failed export must leave the sink itself usable, not poisoned.
+        std::io::Write::flush(&mut sink).expect("flush after a failed export");
+    }
+
+    #[test]
+    fn pooled_write_reports_a_failing_sink_without_deadlocking() {
+        // More chunks than the channel holds (8): a worker is still waiting to
+        // hand off when the failing sink ends this call.
+        const CHUNKS: usize = 12;
+        let mut sink = FailAfterWrites {
+            ok_writes: 1,
+            written: 0,
+        };
+        let err = one_port_sweep(CHUNKS * ROW_CHUNK)
+            .write_body(
+                TouchstoneParameter::S,
+                TouchstoneFormat::RI,
+                Some(TouchstoneEncoding::Utf8),
+                &mut sink,
+            )
+            .unwrap_err();
+        let msg = err.to_string();
+        assert!(msg.contains("writing touchstone"), "{msg}");
+        assert!(sink.written > 0, "the header must reach the sink first");
     }
 
     #[test]

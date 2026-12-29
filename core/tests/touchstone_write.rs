@@ -343,11 +343,10 @@ fn to_text_nonfinite_roundtrip() {
 
 #[test]
 fn to_text_parallel_matches_narrowed_affinity_bit_exact() {
-    // Above the spawn threshold the write engine steals row blocks across
-    // threads; re-run narrowed to one CPU and the rendered bytes must be
-    // identical (steal/reorder never changes output order). Skips when
-    // `taskset` is unavailable.
-    const N: usize = 20_000;
+    // Rows are stolen in 32_768-row chunks, so the corpus must exceed one
+    // chunk or both sides run serially (the old 20_000-point bug). Re-run
+    // narrowed to one CPU, the bytes must match. Skips without `taskset`.
+    const N: usize = 40_000;
     let corpus = big_sweep_text(N);
     let ts = Touchstone::from_text(&corpus, Some(2), None).unwrap();
     let render = || {
