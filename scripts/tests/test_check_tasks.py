@@ -9,6 +9,7 @@ runner, so the gate is graded on real exit codes without touching the network or
 the repo tree."""
 
 import json
+import sys
 from pathlib import Path
 
 import check_tasks
@@ -62,6 +63,50 @@ def test_run_command_oserror_is_127(monkeypatch) -> None:
 
     monkeypatch.setattr(check_tasks.subprocess, "run", _boom)
     assert check_tasks.run_command("true") == 127
+
+
+def _py(code: str) -> str:
+    """This interpreter running `code`, in the shell-quoted form run_command takes."""
+    return f'"{sys.executable}" -c "{code}"'
+
+
+def _echoed_body(err: str) -> list[str]:
+    """Only the echoed command-output lines (the header line repeats the command,
+    so assertions on output must not read it)."""
+    return [ln for ln in err.splitlines() if ln.startswith("  | ")]
+
+
+def test_run_command_failure_names_command_and_exit(capsys) -> None:
+    code = check_tasks.run_command(_py("raise SystemExit(3)"))
+    err = capsys.readouterr().err
+    assert code == 3
+    assert "exit 3" in err
+    assert sys.executable in err
+
+
+def test_run_command_failure_echoes_stdout_and_stderr(capsys) -> None:
+    cmd = _py(
+        "import sys; print('to-stdout'); print('to-stderr', file=sys.stderr); raise SystemExit(4)"
+    )
+    assert check_tasks.run_command(cmd) == 4
+    body = _echoed_body(capsys.readouterr().err)
+    assert any("to-stdout" in ln for ln in body)
+    assert any("to-stderr" in ln for ln in body)
+
+
+def test_run_command_failure_echoes_tail_not_head(capsys) -> None:
+    cmd = _py(
+        "print('HEADLINE'); [print(i) for i in range(400)]; print('TAILLINE'); raise SystemExit(7)"
+    )
+    assert check_tasks.run_command(cmd) == 7
+    body = _echoed_body(capsys.readouterr().err)
+    assert any("TAILLINE" in ln for ln in body)
+    assert not any(ln.endswith("HEADLINE") for ln in body)
+
+
+def test_run_command_success_is_silent(capsys) -> None:
+    assert check_tasks.run_command(_py("print('quiet')")) == 0
+    assert capsys.readouterr().err == ""
 
 
 def test_check_change_no_tasks_file_is_empty(tmp_path: Path) -> None:

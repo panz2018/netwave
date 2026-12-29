@@ -13,7 +13,9 @@ For each `- [x]` task in every in-flight change (`openspec/changes/*/`, excludin
   sub-package `package.json` script graph into leaf commands, and run only the
   maximal ones (a command whose leaves are covered by another is dropped), each
   once. A root aggregate (`&&` chain) runs segment-by-segment so a failure names
-  the broken segment and every task it covered is judged not done. A command
+  the broken segment and every task it covered is judged not done. A failing
+  command also echoes its own command line and the tail of its output to stderr:
+  an exit code alone cannot say where or why it broke. A command
   pointing back at this gate (`check_tasks.py` / `check:tasks`) is skipped —
   never run, never an error. A checked task with `验证: none` (or no `验证:`
   field) is an error: every task must carry a reproducible command, judgement
@@ -78,12 +80,34 @@ def parse_tasks(text: str):
     return tasks
 
 
+# How much of a failing command's output is echoed: the useful part of a failure
+# sits at the end, and a chatty suite must not flood the terminal.
+FAILURE_TAIL_LINES = 40
+FAILURE_LINE_CHARS = 300
+
+
+def _output_tail(proc: subprocess.CompletedProcess) -> list[str]:
+    """The command's last non-empty output lines (stdout then stderr), clipped."""
+    text = b"".join(part for part in (proc.stdout, proc.stderr) if part).decode("utf-8", "replace")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    return [ln[:FAILURE_LINE_CHARS] for ln in lines[-FAILURE_TAIL_LINES:]]
+
+
 def run_command(cmd: str) -> int:
-    """Run a task's verification command through the shell and return its exit code."""
+    """Run a task's verification command through the shell and return its exit
+    code. A non-zero exit echoes the command plus the tail of its output to
+    stderr: an exit code alone cannot say which step broke or why (CI run #274
+    — browser chain green, exit 1, nothing printed)."""
     try:
-        return subprocess.run(cmd, cwd=ROOT, shell=True, capture_output=True).returncode
+        proc = subprocess.run(cmd, cwd=ROOT, shell=True, capture_output=True)
     except OSError:
+        print(f"verify command could not run: {cmd}", file=sys.stderr)
         return 127
+    if proc.returncode != 0:
+        print(f"verify command exit {proc.returncode}: {cmd}", file=sys.stderr)
+        for line in _output_tail(proc):
+            print(f"  | {line}", file=sys.stderr)
+    return proc.returncode
 
 
 # A verify command naming these substrings points back at this gate; running it
