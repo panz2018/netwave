@@ -3,7 +3,12 @@
 # host tests, the node-driven unit suite and the real-browser suite. Single
 # source of truth for browser test command details — local `pnpm test:browser`
 # and the CI browser job both call this file, so parameters cannot drift apart.
-set -euo pipefail
+set -Eeuo pipefail
+
+# A host this repo cannot reproduce locally can die mid-chain with no output at
+# all (CI run #274: browser windows-latest, green suite, exit 1, nothing
+# printed). Name the failing line and command instead of exiting silently.
+trap 'echo "browser/scripts/test.sh failed at line $LINENO: $BASH_COMMAND" >&2' ERR
 
 cd "$(dirname "$0")/../.."
 
@@ -157,8 +162,10 @@ case "$HOST_ARCH" in x86_64) HOST_ARCH="x86-64" ;; esac
 # files on Windows, yielding no .o and a cryptic llvm-cov "no such file" (LL-096,
 # three-round fix). Only the browser glue CGUs are graded here; core's lines are
 # covered by the native chain, so its .ll files stay out of this denominator.
+# `|| true` keeps the guard below reachable: under `set -e` a failing command
+# substitution aborts the script at this line, so the message never prints.
 COV_LL="$(grep -rlE 'browser[\\/]+src[\\/]+(lib|resources|frequency_glue|touchstone_glue)\.rs' \
-  "$WASM_COV_DIR" --include='*.ll')"
+  "$WASM_COV_DIR" --include='*.ll' || true)"
 if [ -z "$COV_LL" ]; then
   echo "no instrumented browser .ll matched under $WASM_COV_DIR — coverage chain broken" >&2
   echo "(expected browser/src/{lib,resources,frequency_glue,touchstone_glue}.rs source mappings in .ll)" >&2
