@@ -11,7 +11,7 @@
 
 ## 2. core：输出引擎（先 red 后 green）
 
-- [x] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"` 验证: `cargo test -p netwave to_text`
+- [ ] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"`（实测未达：本行前半句的并行前提不成立——语料 20_000 点低于写出实际并行阈值，`to_text_parallel_matches_narrowed_affinity_bit_exact` 比的是串行 vs 串行，`write_body` 多核分支零执行；随并行阈值裁决重做） 验证: `cargo test -p netwave to_text`
 - [x] 2.2 green：实现私有 `write_body<W: io::Write>`（AtomicUsize 窃取 + `sync_channel` 背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 退化为 Vec sink 薄包装；改写硬编码字面量断言（`1`→`1.0`、大写 `E`、`-0`→`-0.0`，约 8 处） 验证: `cargo test -p netwave to_text`
 - [x] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 输出与 `to_file(path, S)→z()` 全量路径逐字节等（变换融合不改输出）；`handle-close-on-error` 失败测试——对只读目录/满盘模拟路径 `to_file` 报错后，同一路径立即重写与删除均成功（句柄已随错误路径 Drop 关闭） 验证: `cargo test -p netwave to_file`
 - [x] 2.4 green：`to_file` = `File::create` + `BufWriter` → File sink 流式直写；parameter≠S 时域变换融进 worker（栈上逐点变换，零中间域缓冲）；编码热路径零转码、头部注释 `CharNotLatin1` 先于首字节失败 验证: `cargo test -p netwave to_file`

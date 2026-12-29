@@ -714,6 +714,56 @@ fn block_spanning_rows_falls_back_to_token_stream() {
 }
 
 #[test]
+fn fallback_document_keeps_blank_and_later_option_lines() {
+    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
+    // The token-stream parser owns the same dirty shapes as the fast path: a
+    // blank line and a second option line change nothing, first `#` wins.
+    let dirty = "# GHZ S RI R 50\n# MHZ Z MA R 75\n\n1.0 0.1 -0.2 2.0 0.3 -0.4\n";
+    let clean = "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n";
+    let a = Touchstone::from_text(dirty, Some(1), None).unwrap();
+    let b = Touchstone::from_text(clean, Some(1), None).unwrap();
+    assert_eq!(a.f(), b.f());
+    assert_eq!(bits(a.s()), bits(b.s()));
+    assert_eq!(a.parameter().as_ref(), "S", "the first option line wins");
+    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
+    assert!(fb1 > fb0, "packed row must take the token-stream path");
+}
+
+#[test]
+fn fallback_document_converts_db_blocks() {
+    // DB decoding on the token-stream path must agree with the fast path.
+    let packed = "# GHZ S DB R 50\n1.0 -6.020599913279624 45 2.0 -3.010299956639812 90\n";
+    let rows = "# GHZ S DB R 50\n1.0 -6.020599913279624 45\n2.0 -3.010299956639812 90\n";
+    let a = Touchstone::from_text(packed, Some(1), None).unwrap();
+    let b = Touchstone::from_text(rows, Some(1), None).unwrap();
+    assert_eq!(
+        bits(a.s()),
+        bits(b.s()),
+        "DB must decode bit-exactly on both paths"
+    );
+}
+
+#[test]
+fn parallel_fill_reports_the_first_bad_token_in_document_order() {
+    // Above the 8k-row threshold several workers fill rows, each reporting its
+    // own first bad token; the parser must quote the document-order first.
+    let mut lines = String::from("# GHZ S RI R 50\n");
+    for i in 0..9_000usize {
+        match i {
+            2_000 => lines.push_str("bad-early 0.1 0.2\n"),
+            7_000 => lines.push_str("bad-late 0.1 0.2\n"),
+            _ => lines.push_str(&format!("{i}.5 0.1 0.2\n")),
+        }
+    }
+    let err = Touchstone::from_text(&lines, Some(1), None).unwrap_err();
+    let msg = err.to_string();
+    assert!(
+        msg.contains("bad-early") && !msg.contains("bad-late"),
+        "must quote the earliest bad token, got: {msg}"
+    );
+}
+
+#[test]
 fn clean_file_takes_the_line_aware_fast_path() {
     let (fast0, fb0) = netwave::touchstone::parse_path_counters();
     let ts = Touchstone::from_text(
