@@ -54,13 +54,14 @@ tar xzf "$tmp/cargo-llvm-cov.tar.gz" -C "$bindir"
 chmod +x "$bindir"/cargo-llvm-cov*
 say "installed cargo-llvm-cov ${tag} (${plat}) -> $bindir"
 
-# LL-085: ~/.cargo/bin sits earlier on PATH than ~/.local/bin, so a leftover
+# LL-085: the cargo bin dir sits earlier on PATH than ~/.local/bin, so a leftover
 # `cargo install` build silently shadows the freshly installed binary and the
 # upgrade has no effect. Detect against the *pre-existing* PATH (before the
 # export below prepends bindir), drop the shadowing copy, then re-verify.
+cargo_bin="${CARGO_HOME:-$HOME/.cargo}/bin"
 hit=$(command -v cargo-llvm-cov 2>/dev/null || true)
 case "$hit" in
-  "$HOME"/.cargo/bin/cargo-llvm-cov*)
+  "$cargo_bin"/cargo-llvm-cov*)
     say "removing PATH-shadowing stale binary: $hit"
     rm -f "$hit"
     ;;

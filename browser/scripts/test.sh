@@ -121,8 +121,8 @@ pnpm -C browser test:unit
 WASM_COV_DIR="$PWD/browser/target-wasm-cov"
 mkdir -p "$WASM_COV_DIR/profraw" coverage
 # Start the dump dir empty: the merge below globs profraw/*.profraw, so a stale
-# profraw from an earlier chain (or a different driver) would silently union into
-# this round's report and mask real gaps.
+# profraw from an earlier chain (or a different driver) would silently union
+# into this round's report and mask real gaps — same for cgu*.o, reset below.
 rm -f "$WASM_COV_DIR"/profraw/*.profraw
 CC="$WASI_SDK_CLANG" RUSTC_BOOTSTRAP=1 \
   CFLAGS_wasm32_unknown_unknown="--target=wasm32-unknown-unknown --sysroot=" \
@@ -164,20 +164,31 @@ if [ -z "$COV_LL" ]; then
   echo "(expected browser/src/{lib,resources,frequency_glue,touchstone_glue}.rs source mappings in .ll)" >&2
   exit 1
 fi
+roots="$(printf '%s\n' "$COV_LL" | while IFS= read -r ll; do
+  grep -m1 -oE 'filename: "browser[\\/]src[^"]*", directory: "[^"]*"' "$ll" \
+    | sed -E 's/.*directory: "//; s/"$//'
+done | sort -u)"
+if [ "$(printf '%s\n' "$roots" | grep -c .)" -gt 1 ]; then
+  echo "instrumented .ll map browser/src from more than one checkout root — this round would be graded against a stale cache:" >&2
+  echo "$roots" | sed 's/^/  /' >&2
+  echo "clear the cache and rerun: rm -rf browser/target-wasm-cov" >&2
+  exit 1
+fi
+rm -f "$WASM_COV_DIR"/cgu*.o
 i=0
 while IFS= read -r ll; do
   "$LLVM_BIN/llc" --march="$HOST_ARCH" --filetype=obj \
     -o "$WASM_COV_DIR/cgu$i.o" "$ll"
   i=$((i + 1))
 done <<< "$COV_LL"
-# The ignore regex must match both path forms: Linux reports .cargo/registry
-# (forward slash) while Windows reports C:\Users\runneradmin\.cargo\registry
-# (backslash), so the separator class is [\\/]+ — a bare / silently matches
-# zero files on Windows and third-party lines leak into the denominator
-# (LL-096).
+# The ignore regex must match every cargo home layout, not only the default:
+# ~/.cargo/registry (forward slash), an XDG home under ~/.local/share/cargo,
+# and Windows C:\Users\<u>\.cargo\registry (backslash) — the prefix class is
+# [.\\/]+ (dot or separator) and [\\/]+ covers both separators. A leading \.
+# silently matches zero files off ~/.cargo and third-party lines leak in (LL-096).
 "$LLVM_BIN/llvm-cov" export --format=lcov "$WASM_COV_DIR"/cgu*.o \
   -instr-profile="$WASM_COV_DIR/merged.profdata" \
-  --ignore-filename-regex='\.cargo[\\/]+registry' > coverage/coverage-browser.lcov
+  --ignore-filename-regex='[.\\/]+cargo[\\/]+registry' > coverage/coverage-browser.lcov
 # Floor 100: the fetch "no fetch-capable scope" arm now takes the global as a
 # parameter (resolve_fetch_scope), so the coverage driver reaches it by passing a
 # non-scope global — no arm is unreachable, so the floor is 100 like every other
