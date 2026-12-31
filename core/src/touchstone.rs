@@ -25,6 +25,10 @@ use strum::{AsRefStr, EnumIter};
 /// `strum` dependency (the trait must be in scope for method call syntax).
 pub use strum::IntoEnumIterator;
 
+mod stream;
+
+pub use stream::TouchstoneStreamParser;
+
 /// A Touchstone parameter domain: the `#` option-line keyword.
 ///
 /// The variant name IS the canonical spelling. This enum is the only place
@@ -318,7 +322,7 @@ pub struct Touchstone {
 }
 
 /// Parsed `#` option-line state.
-struct OptionLine {
+pub(crate) struct OptionLine {
     unit: crate::frequency::FrequencyUnit,
     parameter: TouchstoneParameter,
     format: TouchstoneFormat,
@@ -401,152 +405,567 @@ impl<'a> ByteSource<'a> {
         }
     }
 
-    /// Decode the whole document — only the fallback parser needs this.
-    fn decode(&self) -> String {
+    /// Bytes as text, per this source's encoding.
+    fn render_text(&self, bytes: &[u8]) -> String {
+        render_bytes(bytes, matches!(self, Self::Latin1(_)))
+    }
+
+    /// The byte-layer whitespace matching this source's encoding.
+    fn ws(&self) -> Ws {
         match self {
-            Self::Utf8(b) => String::from_utf8_lossy(b).into_owned(),
-            Self::Latin1(b) => b.iter().map(|b| *b as char).collect(),
+            Self::Utf8(_) => Ws::Utf8,
+            Self::Latin1(_) => Ws::Latin1,
         }
     }
 
     /// Join the `!` comment bodies with `\n`, decoding per the source encoding.
     fn join_comments(&self, ranges: &[(usize, usize)]) -> String {
-        let mut out = String::new();
-        for (i, &(lo, hi)) in ranges.iter().enumerate() {
-            if i > 0 {
-                out.push('\n');
-            }
-            let text = match self {
-                Self::Utf8(_) => String::from_utf8_lossy(&self.bytes()[lo..hi]).into_owned(),
-                Self::Latin1(_) => self.bytes()[lo..hi].iter().map(|b| *b as char).collect(),
+        let bytes = self.bytes();
+        ranges
+            .iter()
+            .map(|&(lo, hi)| self.render_text(&bytes[lo..hi]))
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// Which whitespace a byte-layer split applies: `char::is_whitespace` read as
+/// bytes, so splitting bytes agrees with rendering-then-splitting whenever the
+/// document is valid in the encoding it claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Ws {
+    /// The whole Unicode set, as UTF-8 sequences.
+    Utf8,
+    /// Latin-1's two whitespace bytes (0x85, 0xA0); multi-byte sequences are text.
+    Latin1,
+    /// ASCII separators only: identical to either reading over all-ASCII bytes,
+    /// which every row a VNA writes is, so pass 2 skips the multi-byte tests.
+    Ascii,
+}
+
+impl Ws {
+    /// Width of the whitespace starting at `bytes[i]`, 0 where there is none.
+    #[inline]
+    fn len(self, bytes: &[u8], i: usize) -> usize {
+        let byte = bytes[i];
+        if byte < 0x80 {
+            return (byte == b' ' || (0x09..=0x0d).contains(&byte)) as usize;
+        }
+        match self {
+            Ws::Ascii => 0,
+            Ws::Latin1 => (byte == 0x85 || byte == 0xa0) as usize,
+            Ws::Utf8 => match byte {
+                0xc2 if matches!(bytes.get(i + 1), Some(0x85 | 0xa0)) => 2,
+                0xe1 if matches!(bytes.get(i + 1..i + 3), Some(&[0x9a, 0x80])) => 3,
+                0xe2 if matches!(
+                    bytes.get(i + 1..i + 3),
+                    Some(&[0x80, 0x80..=0x8a | 0xa8 | 0xa9 | 0xaf]) | Some(&[0x81, 0x9f])
+                ) =>
+                {
+                    3
+                }
+                0xe3 if matches!(bytes.get(i + 1..i + 3), Some(&[0x80, 0x80])) => 3,
+                _ => 0,
+            },
+        }
+    }
+}
+
+/// Whitespace-separated tokens with their offsets: the byte-layer twin of
+/// `str::split_whitespace`. Rows split byte by byte in both passes, so
+/// [`Ws::Ascii`] serves them and the aware one runs only where a high byte sits.
+fn tokens(bytes: &[u8], ws: Ws) -> impl Iterator<Item = (usize, &[u8])> {
+    let mut at = 0usize;
+    let ascii = matches!(ws, Ws::Ascii);
+    std::iter::from_fn(move || {
+        while at < bytes.len() {
+            let gap = if ascii {
+                (bytes[at] == b' ' || (0x09..=0x0d).contains(&bytes[at])) as usize
+            } else {
+                ws.len(bytes, at)
             };
-            out.push_str(text.trim());
+            if gap == 0 {
+                break;
+            }
+            at += gap;
         }
-        out
-    }
+        if at >= bytes.len() {
+            return None;
+        }
+        let start = at;
+        while at < bytes.len() {
+            let gap = if ascii {
+                (bytes[at] == b' ' || (0x09..=0x0d).contains(&bytes[at])) as usize
+            } else {
+                ws.len(bytes, at)
+            };
+            if gap != 0 {
+                break;
+            }
+            at += 1;
+        }
+        Some((start, &bytes[start..at]))
+    })
 }
 
-/// Pass-1 scan state for [`Touchstone::parse_body`].
-#[derive(Default)]
-struct Scan {
-    /// The first `#` option line (later ones are skipped whole).
-    option: Option<OptionLine>,
-    /// Byte ranges of `!` comment bodies (text after `!`, trimmed).
-    comments: Vec<(usize, usize)>,
-    /// Byte offset of each data row's first token.
-    rows: Vec<usize>,
-    /// A data row violated the one-block-per-row stride assumption.
-    fallback: bool,
+/// Tokens on a line: pass 1 counts and pass 2 values every data line here, so
+/// ASCII rows take the plain byte scan, bailing to the aware one on a high byte.
+fn count_tokens(line: &[u8], ws: Ws) -> (usize, bool) {
+    let mut count = 0usize;
+    let mut wide = false;
+    // A token starts where a separator stops: counting transitions avoids the
+    // per-row token slices that a `tokens()` split would allocate.
+    let mut before = true;
+    for &byte in line {
+        wide |= byte >= 0x80;
+        let sep = byte == b' ' || (0x09..=0x0d).contains(&byte);
+        count += (!sep && before) as usize;
+        before = sep;
+    }
+    if wide {
+        return (tokens(line, ws).count(), true);
+    }
+    (count, false)
 }
 
-impl Scan {
-    /// Classify every line of `bytes`; a data row must hold exactly `stride`
-    /// ASCII tokens, else `fallback` stops the scan.
-    fn lines(&mut self, bytes: &[u8], stride: usize) {
-        let mut start = 0usize;
-        while start <= bytes.len() {
-            let end = memchr::memchr(b'\n', &bytes[start..])
-                .map(|i| start + i)
-                .unwrap_or(bytes.len());
-            let raw = &bytes[start..end];
-            start = end + 1;
-            let line = trim_ascii(raw);
-            if line.is_empty() {
-                continue;
-            }
-            match line[0] {
-                b'!' => {
-                    let body = trim_ascii(&line[1..]);
-                    let lo = body.as_ptr() as usize - bytes.as_ptr() as usize;
-                    self.comments.push((lo, lo + body.len()));
-                }
-                b'#' if self.option.is_none() => match Self::option_line(&line[1..]) {
-                    Ok(o) => self.option = Some(o),
-                    Err(()) => {
-                        self.fallback = true;
-                        return;
-                    }
-                },
-                b'#' => {}
-                _ => {
-                    if Self::row_tokens(line) != stride {
-                        self.fallback = true;
-                        return;
-                    }
-                    self.rows
-                        .push(line.as_ptr() as usize - bytes.as_ptr() as usize);
-                }
-            }
+/// Both ends trimmed: the byte-layer twin of `str::trim`. Every line passes
+/// through it, so a row of numbers leaves after one test per end.
+fn trim_ws(bytes: &[u8], ws: Ws) -> &[u8] {
+    let mut start = 0usize;
+    while start < bytes.len() {
+        let gap = ws.len(bytes, start);
+        if gap == 0 {
+            break;
         }
+        start += gap;
     }
-
-    /// Count ASCII whitespace-separated tokens on a data row; a byte ≥ 0x80
-    /// returns `usize::MAX` (a violation).
-    fn row_tokens(line: &[u8]) -> usize {
-        if !line.iter().all(u8::is_ascii) {
-            return usize::MAX;
+    let mut end = bytes.len();
+    while end > start {
+        // A printable byte ends the scan at once; otherwise try each width a
+        // whitespace sequence could have, longest last so multi-byte runs end.
+        let last = bytes[end - 1];
+        if (0x21..0x80).contains(&last) {
+            break;
         }
-        let mut n = 0usize;
-        let mut in_token = false;
-        for &b in line {
-            if b.is_ascii_whitespace() {
-                in_token = false;
-            } else if !in_token {
-                in_token = true;
-                n += 1;
+        let mut trimmed = false;
+        for width in 1..=4 {
+            if end >= start + width && ws.len(bytes, end - width) == width {
+                end -= width;
+                trimmed = true;
+                break;
             }
         }
-        n
+        if !trimmed {
+            break;
+        }
     }
+    &bytes[start..end]
+}
 
-    /// Parse a `#` option line from bytes; failure is a fallback marker.
-    fn option_line(line: &[u8]) -> Result<OptionLine, ()> {
-        let text = std::str::from_utf8(line).map_err(|_| ())?;
-        Touchstone::parse_option_line(text).map_err(|_| ())
+/// Bytes as ISO-8859-1 text: the byte-to-char bijection over U+0000..=U+00FF.
+pub(crate) fn render_latin1(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| *byte as char).collect()
+}
+
+/// Bytes as text in the encoding a read path settled on: latin-1's byte↔char
+/// bijection, else UTF-8 with invalid sequences replaced.
+pub(crate) fn render_bytes(bytes: &[u8], latin1: bool) -> String {
+    if latin1 {
+        render_latin1(bytes)
+    } else {
+        String::from_utf8_lossy(bytes).into_owned()
     }
 }
 
-/// Trim ASCII whitespace from both ends of a byte slice.
-fn trim_ascii(b: &[u8]) -> &[u8] {
-    let start = b
-        .iter()
-        .position(|c| !c.is_ascii_whitespace())
-        .unwrap_or(b.len());
-    let end = b
-        .iter()
-        .rposition(|c| !c.is_ascii_whitespace())
-        .map_or(start, |e| e + 1);
-    &b[start.min(end)..end]
-}
-
-/// The data row starting at byte `start` (up to, excluding `\n`).
-fn line_at(bytes: &[u8], start: usize) -> &[u8] {
+/// The block starting at byte `start`, up to and excluding its line end.
+pub(crate) fn row_at(bytes: &[u8], start: usize, ws: Ws) -> &[u8] {
     let end = memchr::memchr(b'\n', &bytes[start..])
         .map(|i| start + i)
         .unwrap_or(bytes.len());
-    trim_ascii(&bytes[start..end])
+    trim_ws(&bytes[start..end], ws)
 }
 
-/// Parse one data row (trimmed, pure ASCII, `stride` tokens) into the
-/// frequency slot and interleaved S block; errors quote the offending token.
+/// What makes [`Scan::lines`] stop before a line, so the streaming driver can
+/// defer it to a point where the answer is known.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Defer {
+    /// Encoding undecided: non-ASCII bytes outside comments split either way.
+    pub(crate) encoding_open: bool,
+    /// Data rows cannot be valued yet: an unread option line or unresolved port
+    /// count leaves their format or block size unknown.
+    pub(crate) values_open: bool,
+}
+
+/// The first non-numeric token on a data line, as `(start, len)`, for documents
+/// whose port count never resolves: pass 2 cannot run there, yet a bad token
+/// still outranks that error. `above_option` stops at the first `#` line.
+fn first_bad_token(bytes: &[u8], ws: Ws, above_option: bool) -> Option<(usize, usize)> {
+    let mut at = 0usize;
+    while at < bytes.len() {
+        let end = memchr::memchr(b'\n', &bytes[at..])
+            .map(|i| at + i)
+            .unwrap_or(bytes.len());
+        let line = trim_ws(&bytes[at..end], ws);
+        let lo = line.as_ptr() as usize - bytes.as_ptr() as usize;
+        at = end + 1;
+        match line.first() {
+            None | Some(b'!') => continue,
+            Some(b'#') if above_option => break,
+            Some(b'#') => continue,
+            Some(_) => {}
+        }
+        if let Some((off, token)) = tokens(line, ws).find(|(_, token)| !is_number(token)) {
+            return Some((lo + off, token.len()));
+        }
+    }
+    None
+}
+
+/// Whether a token is a number: the test pass 2 applies, for the documents where
+/// pass 2 cannot run.
+fn is_number(token: &[u8]) -> bool {
+    std::str::from_utf8(token).is_ok_and(|text| text.parse::<f64>().is_ok())
+}
+
+/// What every worker of a pooled parse needs beyond its own bytes: the block
+/// size, the value format, and how tokens split. The byte form is what a shell
+/// moves to each worker without reading it, so that decision stays in core.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParseSpec {
+    block: usize,
+    format: TouchstoneFormat,
+    /// Some row held a byte above ASCII: those need the encoding-aware split.
+    wide: bool,
+    /// The source is ISO-8859-1 rather than UTF-8.
+    latin1: bool,
+}
+
+impl ParseSpec {
+    /// The fixed-size byte form a worker request carries.
+    pub fn to_bytes(&self) -> [u8; 6] {
+        let format = match self.format {
+            TouchstoneFormat::RI => 0,
+            TouchstoneFormat::MA => 1,
+            TouchstoneFormat::DB => 2,
+        };
+        let mut out = [0u8; 6];
+        // Lossless: `stride_block` bounds the block below u32::MAX.
+        out[..4].copy_from_slice(&(self.block as u32).to_le_bytes());
+        out[4] = format;
+        out[5] = (self.wide as u8) | ((self.latin1 as u8) << 1);
+        out
+    }
+
+    /// `None` on a wrong length or unknown tag: the caller then parses inline, so a
+    /// foreign spec never mis-values a document.
+    pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
+        let head = <[u8; 6]>::try_from(bytes).ok()?;
+        let block = u32::from_le_bytes([head[0], head[1], head[2], head[3]]) as usize;
+        let format = match head[4] {
+            0 => TouchstoneFormat::RI,
+            1 => TouchstoneFormat::MA,
+            2 => TouchstoneFormat::DB,
+            _ => return None,
+        };
+        if head[5] & !0b11 != 0 {
+            return None;
+        }
+        Some(Self {
+            block,
+            format,
+            wide: head[5] & 1 != 0,
+            latin1: head[5] & 2 != 0,
+        })
+    }
+
+    /// The whitespace this plan's rows split with.
+    fn rows_ws(&self) -> Ws {
+        match (self.wide, self.latin1) {
+            (false, _) => Ws::Ascii,
+            (true, false) => Ws::Utf8,
+            (true, true) => Ws::Latin1,
+        }
+    }
+}
+
+/// One worker's slice of a planned parse: its byte range and the rows it owns. A
+/// worker never counts lines itself — pass 1 decided where rows begin, and the cut
+/// sits on one of those boundaries.
+pub struct ParseSegment {
+    /// First byte of the range.
+    pub start: usize,
+    /// One past its last byte.
+    pub end: usize,
+    /// Row starts, relative to `start`.
+    pub rows: Vec<u32>,
+}
+
+/// What a planned parse keeps between pass 1 and the finish: everything the inline
+/// driver derives before pass 2, so [`PendingParse::finish`] lands the same values
+/// and the same error in the same order.
+pub struct PendingParse {
+    option: OptionLine,
+    /// `!` comment bodies as offsets into the document.
+    comments: Vec<(usize, usize)>,
+    latin1: bool,
+    nports: usize,
+    block: usize,
+    path: Option<String>,
+}
+
+impl PendingParse {
+    /// Assemble the parts of a planned parse, in file order. `errors` are byte
+    /// ranges in `bytes` — each worker's bad token, globalized by its segment's
+    /// start — the lowest being where a sequential pass 2 would have stopped.
+    pub fn finish(
+        self,
+        bytes: &[u8],
+        parts: Vec<(Vec<f64>, Vec<f64>)>,
+        errors: &[(usize, usize)],
+    ) -> Result<Touchstone, TouchstoneError> {
+        let render = |text: &[u8]| -> String {
+            if self.latin1 {
+                render_latin1(text)
+            } else {
+                String::from_utf8_lossy(text).into_owned()
+            }
+        };
+        if let Some((start, len)) = errors.iter().min().copied() {
+            return Err(TouchstoneError::Syntax {
+                token: render(&bytes[start..start + len]),
+            });
+        }
+        let z0 = Z0::from_values(&self.option.r, self.nports)?;
+        let rows: usize = parts.iter().map(|(f, _)| f.len()).sum();
+        let mut f_raw = Vec::with_capacity(rows);
+        let mut s = Vec::with_capacity(rows * self.block);
+        for (f, body) in parts {
+            f_raw.extend(f);
+            s.extend(body);
+        }
+        let mut comments = String::new();
+        for (i, &(lo, hi)) in self.comments.iter().enumerate() {
+            if i > 0 {
+                comments.push('\n');
+            }
+            comments.push_str(&render(&bytes[lo..hi]));
+        }
+        Touchstone::assemble(
+            self.option,
+            &mut f_raw,
+            &mut s,
+            self.nports,
+            self.block,
+            z0,
+            self.path.as_deref(),
+            comments,
+        )
+    }
+}
+
+/// Pass 1 for every read path: classifies lines, forms blocks, keeps the first
+/// error in document order. A document delivering whole blocks per line yields
+/// offsets into itself; one that does not is rewritten into `joined`, so pass 2
+/// is the same fill either way.
+#[derive(Default)]
+pub(crate) struct Scan {
+    /// The first `#` option line; later ones are skipped whole.
+    pub(crate) option: Option<OptionLine>,
+    /// Set once a `#` line has been read, whether it parsed or not: a failed one
+    /// is never retried against a later line.
+    option_seen: bool,
+    /// Its parse error, if any.
+    pub(crate) option_error: Option<TouchstoneError>,
+    /// Blocks completed above the first `#` line: only these outrank its error.
+    pub(crate) rows_above_option: usize,
+    /// `!` comment bodies, from after the `!` to the line's last token.
+    pub(crate) comments: Vec<(usize, usize)>,
+    /// Start offset of every complete block, inside [`Scan::rows_buffer`].
+    pub(crate) rows: Vec<usize>,
+    /// Every data token seen: the divisibility error's payload.
+    pub(crate) tokens: usize,
+    /// Blocks rewritten one per line; stays empty while the document cooperates.
+    joined: Vec<u8>,
+    /// The block being formed, and how many tokens it holds.
+    pending: Vec<u8>,
+    held: usize,
+    /// Set once a line failed to deliver whole blocks: from there every block is
+    /// rewritten, so `rows` never mixes two buffers.
+    ragged: bool,
+    /// How many of `rows` sit in a buffer scanned earlier, which the rewrite
+    /// must leave alone: the streaming driver feeds one buffer per window.
+    elsewhere: usize,
+    /// Whether any data row held a byte above ASCII: rows without one split the
+    /// same either way, which is what lets pass 2 use [`Ws::Ascii`].
+    wide_rows: bool,
+}
+
+impl Scan {
+    /// Marks that the next [`Scan::lines`] call reads a new buffer: rows recorded
+    /// so far stay where they are (the driver has already valued them).
+    pub(crate) fn next_buffer(&mut self) {
+        self.elsewhere = self.rows.len();
+    }
+
+    /// The bytes of the block EOF left incomplete, one space between tokens.
+    pub(crate) fn tail(&self) -> &[u8] {
+        &self.pending
+    }
+
+    /// The first token of that incomplete block which is not a number: pass 2
+    /// never values it, so a caller that must report a bad token in document
+    /// order asks here. Offsets are into [`Scan::tail`].
+    pub(crate) fn tail_bad_token(&self, ws: Ws) -> Option<(usize, usize)> {
+        first_bad_token(&self.pending, ws, false)
+    }
+
+    /// The whitespace pass 2 splits rows with: ASCII whenever no row holds a
+    /// byte above ASCII, whatever the document's encoding turned out to be.
+    pub(crate) fn rows_ws(&self, ws: Ws) -> Ws {
+        if self.wide_rows { ws } else { Ws::Ascii }
+    }
+
+    /// The buffer [`Scan::rows`] points into — not the parsed values a caller
+    /// reads out with the `data` verb.
+    pub(crate) fn rows_buffer<'a>(&'a self, bytes: &'a [u8]) -> &'a [u8] {
+        if self.ragged { &self.joined } else { bytes }
+    }
+
+    /// Classifies the complete lines of `bytes`; `stride` is the tokens per block
+    /// (`None` while the port count is unresolved, so no blocks form). Returns the
+    /// offset of the first line `defer` says it must not answer for, or
+    /// `bytes.len()` when it consumed everything.
+    pub(crate) fn lines(
+        &mut self,
+        bytes: &[u8],
+        stride: Option<usize>,
+        ws: Ws,
+        defer: Defer,
+    ) -> usize {
+        let mut at = 0usize;
+        while at < bytes.len() {
+            let end = memchr::memchr(b'\n', &bytes[at..])
+                .map(|i| at + i)
+                .unwrap_or(bytes.len());
+            let line = trim_ws(&bytes[at..end], ws);
+            at = end + 1;
+            let Some(first) = line.first() else { continue };
+            let lo = line.as_ptr() as usize - bytes.as_ptr() as usize;
+            if defer.encoding_open && *first != b'!' && !line.is_ascii() {
+                return lo;
+            }
+            match *first {
+                b'!' => {
+                    let body = trim_ws(&line[1..], ws);
+                    let body_lo = lo + body.as_ptr() as usize - line.as_ptr() as usize;
+                    self.comments.push((body_lo, body_lo + body.len()));
+                }
+                b'#' if !self.option_seen => {
+                    self.option_seen = true;
+                    self.rows_above_option = self.rows.len();
+                    let body = &line[1..];
+                    let text = match std::str::from_utf8(body) {
+                        Ok(text) => text,
+                        Err(_) if matches!(ws, Ws::Latin1) => {
+                            // Reached only with the decision settled, where the
+                            // bytes are latin-1 by definition.
+                            self.read_option(&render_latin1(body));
+                            continue;
+                        }
+                        // Bytes only latin-1 can read, with the decision still
+                        // open: `stop_wide` never fired, so this is the whole
+                        // buffer and the caller has already settled on latin-1.
+                        Err(_) => continue,
+                    };
+                    self.read_option(text);
+                }
+                b'#' => {}
+                // Rows wait for the format the option line supplies, and for the
+                // block size the port count supplies; either being unknown means
+                // the streaming driver must defer this line.
+                _ if defer.values_open && (stride.is_none() || self.option.is_none()) => {
+                    return lo;
+                }
+                _ => {
+                    // Pass 2 re-reads a row from its own bytes, so padding trimmed
+                    // off the line's end still sits inside the last token it splits:
+                    // non-ASCII padding means that row needs the encoding-aware split.
+                    self.wide_rows |= !bytes[lo + line.len()..end].is_ascii();
+                    self.data_line(bytes, line, lo, stride, ws)
+                }
+            }
+        }
+        bytes.len()
+    }
+
+    /// Adopts or rejects the option line.
+    fn read_option(&mut self, text: &str) {
+        if let Err(err) = Touchstone::parse_option_line(text) {
+            self.option_error = Some(err);
+        } else {
+            self.option = Touchstone::parse_option_line(text).ok();
+        }
+    }
+
+    /// One data line: its tokens continue the block being formed, and every
+    /// `stride` of them become a row.
+    fn data_line(&mut self, bytes: &[u8], line: &[u8], at: usize, stride: Option<usize>, ws: Ws) {
+        let (count, wide) = count_tokens(line, ws);
+        self.wide_rows |= wide;
+        self.tokens += count;
+        let Some(stride) = stride else { return };
+        if self.held == 0 && !self.ragged && count == stride {
+            self.rows.push(at);
+            return;
+        }
+        // From here on every block is rewritten, so `rows` keeps one buffer:
+        // the rows recorded from the document move into the rewrite with it.
+        if !self.ragged {
+            self.ragged = true;
+            let recorded: Vec<usize> = self.rows.drain(self.elsewhere..).collect();
+            for &start in &recorded {
+                let row = row_at(bytes, start, ws);
+                self.rows.push(self.joined.len());
+                self.joined.extend_from_slice(row);
+                self.joined.push(b'\n');
+            }
+        }
+        for (_, token) in tokens(line, ws) {
+            if !self.pending.is_empty() {
+                self.pending.push(b' ');
+            }
+            self.pending.extend_from_slice(token);
+            self.held += 1;
+            if self.held == stride {
+                self.rows.push(self.joined.len());
+                self.joined.extend_from_slice(&self.pending);
+                self.joined.push(b'\n');
+                self.pending.clear();
+                self.held = 0;
+            }
+        }
+    }
+}
+
+/// Parse one data row into the frequency slot and interleaved S block; errors
+/// quote the offending token as its byte range, rendered once the encoding is
+/// settled.
 fn fill_one_row(
     line: &[u8],
+    at: usize,
     format: TouchstoneFormat,
+    ws: Ws,
     f_out: &mut std::mem::MaybeUninit<f64>,
     s_out: &mut [std::mem::MaybeUninit<f64>],
-) -> Result<(), String> {
-    let mut i = 0usize;
+) -> Result<(), (usize, usize)> {
     let mut freq = 0f64;
     let mut pairs = [0f64; 2];
-    for tok in line.split(|b| b.is_ascii_whitespace()) {
-        if tok.is_empty() {
-            continue;
-        }
-        // The scan guarantees pure ASCII; a non-UTF-8 slice is impossible.
-        let text =
-            std::str::from_utf8(tok).map_err(|_| String::from_utf8_lossy(tok).into_owned())?;
+    for (i, (off, token)) in tokens(line, ws).enumerate() {
+        let Ok(text) = std::str::from_utf8(token) else {
+            return Err((at + off, token.len()));
+        };
         let Ok(v) = text.parse::<f64>() else {
-            return Err(text.to_owned());
+            return Err((at + off, token.len()));
         };
         if i == 0 {
             freq = v;
@@ -559,7 +978,6 @@ fn fill_one_row(
                 s_out[k * 2 + 1].write(c.im);
             }
         }
-        i += 1;
     }
     // Touchstone v1.x 2-port files use N11, N21, N12, N22 column order;
     // swap off-diagonals to keep storage row-major.
@@ -571,8 +989,8 @@ fn fill_one_row(
     Ok(())
 }
 
-/// One (a, b) value pair in `format` → complex number. Shared by the
-/// byte-layer fast path and [`Touchstone::parse_data_line`].
+/// One (a, b) value pair in `format` → complex number: how a row's token pairs
+/// become the interleaved S body. The 2-port column order is fixed by the row.
 fn pair_to_complex(a: f64, b: f64, format: TouchstoneFormat) -> num_complex::Complex64 {
     match format {
         TouchstoneFormat::RI => num_complex::Complex64::new(a, b),
@@ -610,9 +1028,9 @@ impl<T: Copy> SyncCell<T> {
     }
 }
 
-/// Worker count for the parallel passes (fill and write): 1 below the spawn
-/// threshold (8k points), else hardware parallelism capped so each worker gets
-/// at least 1024 rows. Single-CPU and wasm builds report 1 and run inline.
+/// Worker count for the parallel passes (fill and write): 1 below the 8k-point
+/// spawn threshold, else hardware parallelism capped at >=1024 rows each.
+/// Single-CPU and wasm builds report 1 and run inline.
 fn parse_workers(n: usize) -> usize {
     if n < 8192 {
         return 1;
@@ -623,14 +1041,13 @@ fn parse_workers(n: usize) -> usize {
         .min(n.div_ceil(1024))
 }
 
-thread_local! {
-    // Fast/fallback path witnesses `(fast, fallback)` per thread — test-only
-    // observability of which parse path a document took.
-    static PARSE_PATH: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
-}
-
 /// Rows per rendered chunk: both write drivers slice rows with this bound.
 const ROW_CHUNK: usize = 32_768;
+
+/// Rows below which a parse is never planned across workers: a spawn costs more
+/// than a small document's whole parse (65k rows parse in 4 ms). The bound the
+/// browser shell passes to [`Touchstone::parse_plan`]; a test passes its own.
+pub const POOL_MIN_ROWS: usize = 1_048_576;
 
 /// Per-request render context shared across write workers (all fields Copy).
 #[derive(Clone, Copy)]
@@ -647,11 +1064,76 @@ struct RowBuf<'a> {
     ryu_buf: &'a mut ryu::Buffer,
     out: &'a mut Vec<u8>,
     scratch: &'a mut Vec<f64>,
+    math: &'a mut DomainScratch,
 }
 
-/// Read the calling thread's parse-path counters: `(fast, fallback)`.
-pub fn parse_path_counters() -> (u64, u64) {
-    PARSE_PATH.with(|c| c.get())
+/// The one sequential row-chunk driver: renders the body in `ROW_CHUNK`-row
+/// blocks, in order. Both single-threaded export paths consume it —
+/// [`Touchstone::write_rows`] drives it to a sink it owns, [`Touchstone::to_chunks`]
+/// hands the same cursor to a caller pumping one chunk per call — so an
+/// incremental export cannot drift from a one-shot one. It owns the render
+/// context, the z0 snapshot (a later `set_z0` cannot make rows disagree with a
+/// header already handed out), the scaled axis and one `Arc` clone of the body,
+/// so it stands alone in a binding's handle table.
+#[derive(Debug)]
+pub struct TouchstoneChunks {
+    parameter: TouchstoneParameter,
+    format: TouchstoneFormat,
+    n: usize,
+    z0: Z0,
+    /// Frequencies in the axis' display unit — what the rows print.
+    f: Vec<f64>,
+    s: Arc<Vec<f64>>,
+    block: usize,
+    chunk_index: usize,
+    nchunks: usize,
+}
+
+impl TouchstoneChunks {
+    /// How many row chunks this export renders: the denominator a pumping caller
+    /// reports progress against (byte counts would need a render to know).
+    pub fn nchunks(&self) -> usize {
+        self.nchunks
+    }
+
+    /// Frequency points the chunks cover, used to size the parallel row pool.
+    fn npoints(&self) -> usize {
+        self.f.len()
+    }
+
+    /// Render the next row chunk, `None` after the last one. Infallible: every
+    /// logic error surfaced when the cursor was built.
+    pub fn next_chunk(&mut self) -> Option<Vec<u8>> {
+        if self.chunk_index >= self.nchunks {
+            return None;
+        }
+        let rows = Touchstone::chunk_rows(self.chunk_index, self.f.len());
+        self.chunk_index += 1;
+        let ctx = RowCtx {
+            parameter: self.parameter,
+            format: self.format,
+            n: self.n,
+            z0: &self.z0,
+        };
+        Some(Touchstone::render_chunk(
+            &ctx, &self.f, &self.s, rows, self.block,
+        ))
+    }
+}
+
+/// Row-sized scratch for one domain transform: every matrix has the same shape
+/// for a given port count, so one set serves every frequency point — allocating
+/// per point costs more than the arithmetic itself.
+#[derive(Default)]
+struct DomainScratch {
+    /// `I + S`, `I − S` (inverted), its inverse, and the `[m | I]` working matrix.
+    a: Vec<Complex64>,
+    b: Vec<Complex64>,
+    aug: Vec<Complex64>,
+    inv: Vec<Complex64>,
+    /// The Z matrix, then the converted row for every other domain.
+    z: Vec<Complex64>,
+    d: Vec<Complex64>,
 }
 
 impl Touchstone {
@@ -681,57 +1163,139 @@ impl Touchstone {
         Self::parse_body(ByteSource::Utf8(text.as_bytes()), nports, path)
     }
 
-    /// Byte-layer input engine: pass 1 scans lines, pass 2 fills f/s in
-    /// parallel. Non-stride rows fall back to [`Touchstone::parse_token_stream`].
+    /// `(stride, block)` once the port count resolves; `None` means the count
+    /// itself is a parse error, which the incremental driver reports.
+    fn resolve_geometry(nports_arg: Option<usize>, path: Option<&str>) -> Option<(usize, usize)> {
+        let (_, stride, block) = Self::resolve_layout(nports_arg, path).ok()?;
+        Some((stride, block))
+    }
+
+    /// The port count and its geometry, read the one way every path reads them:
+    /// the caller's override or the filename grammar, `NportsInvalid` at zero,
+    /// `NportsTooLarge` when the stride arithmetic overflows. Errors name the
+    /// filename they used, so both read paths report the same payload.
+    fn resolve_layout(
+        nports_arg: Option<usize>,
+        path: Option<&str>,
+    ) -> Result<(usize, usize, usize), TouchstoneError> {
+        let (nports, filename) = match nports_arg {
+            Some(nports) => (nports, String::new()),
+            None => {
+                let filename = path.map(Self::filename_from_path).unwrap_or_default();
+                (Self::nports_from_filename(&filename)?, filename)
+            }
+        };
+        if nports == 0 {
+            return Err(TouchstoneError::NportsInvalid { filename, nports });
+        }
+        let (stride, block) = Self::stride_block(nports, &filename)?;
+        Ok((nports, stride, block))
+    }
+
+    /// The axis both read paths resolve after their geometry: `R` values become
+    /// z0, then the token count must be a multiple of the stride.
+    fn resolve_axis(
+        option: &OptionLine,
+        nports: usize,
+        tokens: usize,
+        stride: usize,
+    ) -> Result<Z0, TouchstoneError> {
+        let z0 = Z0::from_values(&option.r, nports)?;
+        if !tokens.is_multiple_of(stride) {
+            return Err(TouchstoneError::StrideDivisibility {
+                len: tokens,
+                stride,
+            });
+        }
+        Ok(z0)
+    }
+
+    /// Byte-layer input engine: pass 1 scans lines and forms blocks, pass 2 fills
+    /// the f/s buffers in parallel. One driver reads every document shape, for
+    /// `from_text` and `from_bytes` alike; the streaming driver runs these same
+    /// two passes one window at a time.
     fn parse_body(
         src: ByteSource<'_>,
         nports_arg: Option<usize>,
         path: Option<&str>,
     ) -> Result<Self, TouchstoneError> {
         let bytes = src.bytes();
-        // A failed stride resolution (bad filename grammar, zero ports,
-        // overflow) forces the token-stream path — that parser owns error
-        // precedence (option-line errors before filename/port-count errors).
-        let stride = match nports_arg {
-            Some(n) if n > 0 => Self::stride_block(n, "").ok(),
-            None => {
-                let filename = path.map(Self::filename_from_path).unwrap_or_default();
-                match Self::nports_from_filename(&filename) {
-                    Ok(n) if n > 0 => Self::stride_block(n, "").ok(),
-                    _ => None,
-                }
-            }
-            Some(_) => None,
-        };
-        let (stride, block) = match stride {
-            Some(sb) => sb,
-            None => {
-                PARSE_PATH.with(|c| c.set((c.get().0, c.get().1 + 1)));
-                return Self::parse_token_stream(&src.decode(), nports_arg, path);
-            }
-        };
+        let ws = src.ws();
+        let geometry = Self::resolve_geometry(nports_arg, path);
         let mut scan = Scan::default();
-        scan.lines(bytes, stride);
-        if scan.option.is_none() || scan.fallback {
-            PARSE_PATH.with(|c| c.set((c.get().0, c.get().1 + 1)));
-            return Self::parse_token_stream(&src.decode(), nports_arg, path);
-        }
-        PARSE_PATH.with(|c| c.set((c.get().0 + 1, c.get().1)));
-        let option = scan.option.take().expect("option checked above");
-        // Memory guard: the pass-1 row count is checked against the build's
+        scan.lines(
+            bytes,
+            geometry.map(|geometry| geometry.0),
+            ws,
+            Defer::default(),
+        );
+        // Memory guard: the pass-1 block count is checked against the build's
         // s-body budget before any allocation (None on native = no guard).
-        Self::check_budget(
-            scan.rows.len(),
-            block,
-            crate::constants::S_BODY_BUDGET_BYTES,
-        )?;
-        // Data-token errors precede every structural error, so fill runs first.
-        let (mut f_raw, mut s) = Self::fill_rows(bytes, &scan.rows, block, option.format)?;
-        let nports = nports_arg.unwrap_or_else(|| {
-            Self::nports_from_filename(&path.map(Self::filename_from_path).unwrap_or_default())
-                .expect("stride resolved from the same grammar above")
-        });
-        let z0 = Z0::from_values(&option.r, nports)?;
+        if let Some((_, block)) = geometry {
+            Self::check_budget(
+                scan.rows.len(),
+                block,
+                crate::constants::S_BODY_BUDGET_BYTES,
+            )?;
+        }
+        // A bad data token outranks every structural error, but only one above
+        // the option line: that line's own error outranks anything below it.
+        let above_option = scan.option_error.is_some();
+        let limit = if above_option {
+            scan.rows_above_option
+        } else {
+            scan.rows.len()
+        };
+        let mut f_raw = Vec::new();
+        let mut s = Vec::new();
+        let bad_token = match geometry {
+            // The format is irrelevant for finding a bad token.
+            Some((_, block)) => {
+                let format = scan
+                    .option
+                    .as_ref()
+                    .map_or(TouchstoneFormat::RI, |option| option.format);
+                Self::fill_rows(
+                    scan.rows_buffer(bytes),
+                    &scan.rows[..limit],
+                    block,
+                    format,
+                    scan.rows_ws(ws),
+                    &mut f_raw,
+                    &mut s,
+                )
+                .err()
+            }
+            // Without a block size pass 2 cannot run, so the scan of pass 1
+            // finds the token itself.
+            None => first_bad_token(bytes, ws, above_option),
+        };
+        if let Some((start, len)) = bad_token {
+            // The token is quoted from the buffer pass 2 read, which is the scan's
+            // rewrite whenever lines did not deliver whole blocks.
+            let buffer = scan.rows_buffer(bytes);
+            return Err(TouchstoneError::Syntax {
+                token: src.render_text(&buffer[start..start + len]),
+            });
+        }
+        // An option line that failed silences everything below it, rows included,
+        // so the leftover block speaks only when that line is sound.
+        if scan.option_error.is_none()
+            && geometry.is_some()
+            && let Some((start, len)) = scan.tail_bad_token(ws)
+        {
+            return Err(TouchstoneError::Syntax {
+                token: src.render_text(&scan.tail()[start..start + len]),
+            });
+        }
+        if let Some(err) = scan.option_error {
+            return Err(err);
+        }
+        let option = scan.option.ok_or(TouchstoneError::MissingOptionLine)?;
+        // Geometry resolves the way `resolve_geometry` already decided it, so an
+        // unresolved count owes its error here rather than a second ladder.
+        let (nports, stride, block) = Self::resolve_layout(nports_arg, path)?;
+        let z0 = Self::resolve_axis(&option, nports, scan.tokens, stride)?;
         let comments = src.join_comments(&scan.comments);
         Self::assemble(
             option, &mut f_raw, &mut s, nports, block, z0, path, comments,
@@ -763,160 +1327,192 @@ impl Touchstone {
         Ok(())
     }
 
+    /// Plan a parse across several workers: run pass 1 once and cut the document at
+    /// row boundaries. `None` means run inline — fewer than two workers, an empty
+    /// document or one below `min_rows`, rows pass 1 had to rewrite (they live in
+    /// its own buffer), an unresolved geometry, a missing or failed option line, or
+    /// a range too wide for a `u32` row offset. Since the scan is the same pass 1
+    /// the inline driver runs, a plan cannot disagree with it about rows or comments.
+    pub fn parse_plan(
+        bytes: &[u8],
+        nports: Option<usize>,
+        path: Option<&str>,
+        encoding: Option<TouchstoneEncoding>,
+        workers: usize,
+        min_rows: usize,
+    ) -> Option<(PendingParse, ParseSpec, Vec<ParseSegment>)> {
+        let src = Self::byte_source(bytes, encoding).ok()?;
+        if workers < 2 {
+            return None;
+        }
+        let (stride, block) = Self::resolve_geometry(nports, path)?;
+        let ws = src.ws();
+        let mut scan = Scan::default();
+        scan.lines(bytes, Some(stride), ws, Defer::default());
+        // Rows only split whole: a ragged scan rewrites lines into its own buffer,
+        // and whole rows alone keep the token count a multiple of `stride`.
+        if scan.ragged || scan.option_error.is_some() {
+            return None;
+        }
+        let option = scan.option.take()?;
+        let rows = scan.rows.len();
+        if rows == 0 || rows < min_rows {
+            return None;
+        }
+        Self::check_budget(rows, block, crate::constants::S_BODY_BUDGET_BYTES).ok()?;
+        let spec = ParseSpec {
+            block,
+            format: option.format,
+            wide: scan.wide_rows,
+            latin1: matches!(src, ByteSource::Latin1(_)),
+        };
+        let per = rows.div_ceil(workers);
+        let mut segments = Vec::with_capacity(rows.div_ceil(per));
+        let mut lo = 0usize;
+        while lo < rows {
+            let hi = (lo + per).min(rows);
+            let start = scan.rows[lo];
+            // A segment runs to the next one's first row: whatever sits between
+            // (comments, blank lines) belongs to no worker, and rows are read
+            // from their own start, so the cut cannot change a value.
+            let end = if hi < rows {
+                scan.rows[hi]
+            } else {
+                bytes.len()
+            };
+            let mut offsets = Vec::with_capacity(hi - lo);
+            for &row in &scan.rows[lo..hi] {
+                offsets.push(u32::try_from(row - start).ok()?);
+            }
+            segments.push(ParseSegment {
+                start,
+                end,
+                rows: offsets,
+            });
+            lo = hi;
+        }
+        let nports = nports.unwrap_or_else(|| {
+            Self::nports_from_filename(&path.map(Self::filename_from_path).unwrap_or_default())
+                .expect("resolve_geometry used the same grammar")
+        });
+        Some((
+            PendingParse {
+                option,
+                comments: scan.comments,
+                latin1: spec.latin1,
+                nports,
+                block,
+                path: path.map(str::to_owned),
+            },
+            spec,
+            segments,
+        ))
+    }
+
+    /// One segment of a planned parse: the values of `rows` (offsets into `bytes`)
+    /// as the interleaved buffers a document would hold. A bad token comes back as
+    /// its byte range in `bytes`.
+    pub fn parse_fill(
+        bytes: &[u8],
+        rows: &[u32],
+        spec: &ParseSpec,
+    ) -> Result<(Vec<f64>, Vec<f64>), (usize, usize)> {
+        let starts: Vec<usize> = rows.iter().map(|&row| row as usize).collect();
+        let (mut f, mut s) = (Vec::new(), Vec::new());
+        Self::fill_rows(
+            bytes,
+            &starts,
+            spec.block,
+            spec.format,
+            spec.rows_ws(),
+            &mut f,
+            &mut s,
+        )?;
+        Ok((f, s))
+    }
+
     /// Pass 2: fill f/s buffers in parallel row ranges; single worker inline.
+    /// Values are appended to the given buffers, so a caller that feeds windows
+    /// never copies an already filled buffer.
     fn fill_rows(
         bytes: &[u8],
         row_starts: &[usize],
         block: usize,
         format: TouchstoneFormat,
-    ) -> Result<(Vec<f64>, Vec<f64>), TouchstoneError> {
+        ws: Ws,
+        f_out: &mut Vec<f64>,
+        s_out: &mut Vec<f64>,
+    ) -> Result<(), (usize, usize)> {
         let nrows = row_starts.len();
         if nrows == 0 {
-            return Ok((Vec::new(), Vec::new()));
+            return Ok(());
         }
-        let mut f_buf: Vec<f64> = Vec::with_capacity(nrows);
-        let mut s_buf: Vec<f64> = Vec::with_capacity(nrows * block);
+        let f_base = f_out.len();
+        let s_base = s_out.len();
+        f_out.reserve(nrows);
+        s_out.reserve(nrows * block);
         let workers = parse_workers(nrows);
         let rows_per = nrows.div_ceil(workers);
-        // (row index, offending token) per worker; the minimum row is the
-        // document-order first, matching the sequential parser's error.
-        let mut errors: Vec<(usize, String)> = Vec::new();
-        let f_cap = f_buf.spare_capacity_mut();
-        let s_cap = s_buf.spare_capacity_mut();
-        let fill_chunk = |lo: usize,
-                          fc: &mut [std::mem::MaybeUninit<f64>],
-                          sc_chunk: &mut [std::mem::MaybeUninit<f64>]|
-         -> Option<(usize, String)> {
-            let starts = &row_starts[lo..lo + fc.len()];
-            for (j, &start) in starts.iter().enumerate() {
-                let line = line_at(bytes, start);
-                if let Err(tok) = fill_one_row(
-                    line,
-                    format,
-                    &mut fc[j],
-                    &mut sc_chunk[j * block..(j + 1) * block],
-                ) {
-                    return Some((lo + j, tok));
-                }
-            }
-            None
-        };
-        if workers == 1 {
-            if let Some(e) = fill_chunk(0, f_cap, s_cap) {
-                errors.push(e);
-            }
-        } else {
-            std::thread::scope(|sc| {
-                let mut handles = Vec::new();
-                for (wi, (fc, sc_chunk)) in f_cap
-                    .chunks_mut(rows_per)
-                    .zip(s_cap.chunks_mut(rows_per * block))
-                    .enumerate()
-                {
-                    let lo = wi * rows_per;
-                    let h = sc.spawn(move || fill_chunk(lo, fc, sc_chunk));
-                    handles.push(h);
-                }
-                for h in handles {
-                    if let Some(e) = h.join().expect("parse worker panicked") {
-                        errors.push(e);
+        // The offending token's byte range per worker; the lowest offset is the
+        // document-order first, matching a sequential parse.
+        let mut errors: Vec<(usize, usize)> = Vec::new();
+        {
+            let f_cap = &mut f_out.spare_capacity_mut()[..nrows];
+            let s_cap = &mut s_out.spare_capacity_mut()[..nrows * block];
+            let fill_chunk = |lo: usize,
+                              fc: &mut [std::mem::MaybeUninit<f64>],
+                              sc_chunk: &mut [std::mem::MaybeUninit<f64>]|
+             -> Option<(usize, usize)> {
+                let starts = &row_starts[lo..lo + fc.len()];
+                for (j, &start) in starts.iter().enumerate() {
+                    let line = row_at(bytes, start, ws);
+                    if let Err(token) = fill_one_row(
+                        line,
+                        start,
+                        format,
+                        ws,
+                        &mut fc[j],
+                        &mut sc_chunk[j * block..(j + 1) * block],
+                    ) {
+                        return Some(token);
                     }
                 }
-            });
+                None
+            };
+            if workers == 1 {
+                if let Some(e) = fill_chunk(0, f_cap, s_cap) {
+                    errors.push(e);
+                }
+            } else {
+                std::thread::scope(|sc| {
+                    let mut handles = Vec::new();
+                    for (wi, (fc, sc_chunk)) in f_cap
+                        .chunks_mut(rows_per)
+                        .zip(s_cap.chunks_mut(rows_per * block))
+                        .enumerate()
+                    {
+                        let lo = wi * rows_per;
+                        let h = sc.spawn(move || fill_chunk(lo, fc, sc_chunk));
+                        handles.push(h);
+                    }
+                    for h in handles {
+                        if let Some(e) = h.join().expect("parse worker panicked") {
+                            errors.push(e);
+                        }
+                    }
+                });
+            }
         }
-        if let Some((_, token)) = errors.into_iter().min_by_key(|(row, _)| *row) {
-            return Err(TouchstoneError::Syntax { token });
+        if let Some(token) = errors.into_iter().min() {
+            return Err(token);
         }
         // SAFETY: every slot was written by `fill_one_row` (the error path
         // above returns first), so the buffers are fully initialized.
         unsafe {
-            f_buf.set_len(nrows);
-            s_buf.set_len(nrows * block);
+            f_out.set_len(f_base + nrows);
+            s_out.set_len(s_base + nrows * block);
         }
-        Ok((f_buf, s_buf))
-    }
-
-    /// Token-stream fallback parser: the whole document as one token stream,
-    /// so a row may carry several blocks and a block may span rows. Error
-    /// precedence is the contract: every data token parses before any
-    /// structural error.
-    fn parse_token_stream(
-        text: &str,
-        nports_arg: Option<usize>,
-        path: Option<&str>,
-    ) -> Result<Self, TouchstoneError> {
-        let mut comments: Vec<&str> = Vec::new();
-        let mut option: Option<OptionLine> = None;
-        let mut tokens: Vec<f64> = Vec::new();
-        for line in text.lines() {
-            let line = line.trim();
-            if line.is_empty() {
-                continue;
-            }
-            if let Some(c) = line.strip_prefix('!') {
-                comments.push(c.trim());
-                continue;
-            }
-            if let Some(o) = line.strip_prefix('#') {
-                // Spec v2.1 Option Line: "additional option lines after the
-                // first one shall be ignored" — the first `#` line wins and
-                // later lines are skipped whole, unvalidated.
-                if option.is_none() {
-                    option = Some(Self::parse_option_line(o)?);
-                }
-                continue;
-            }
-            for tok in line.split_whitespace() {
-                tokens.push(tok.parse::<f64>().map_err(|_| TouchstoneError::Syntax {
-                    token: tok.to_owned(),
-                })?);
-            }
-        }
-        // The `#` option line is mandatory (Touchstone spec v2.1: "each
-        // Touchstone data file shall contain an option line"). Missing
-        // keywords INSIDE it fall back to spec defaults; a missing line is
-        // a malformed file and errors.
-        let option = option.ok_or(TouchstoneError::MissingOptionLine)?;
-        // No value cap: the stride divisibility check self-limits with data.
-        let (nports, source) = match nports_arg {
-            Some(n) => (n, String::new()),
-            None => {
-                let filename = path.map(Self::filename_from_path).unwrap_or_default();
-                let n = Self::nports_from_filename(&filename)?;
-                (n, filename)
-            }
-        };
-        if nports == 0 {
-            return Err(TouchstoneError::NportsInvalid {
-                filename: source,
-                nports: 0,
-            });
-        }
-        let (stride, block) = Self::stride_block(nports, &source)?;
-        let z0 = Z0::from_values(&option.r, nports)?;
-        if !tokens.len().is_multiple_of(stride) {
-            return Err(TouchstoneError::StrideDivisibility {
-                len: tokens.len(),
-                stride,
-            });
-        }
-        let mut f_raw: Vec<f64> = Vec::with_capacity(tokens.len() / stride);
-        let mut s: Vec<f64> = Vec::with_capacity(tokens.len() - tokens.len() / stride);
-        for chunk in tokens.chunks(stride) {
-            let (freq, block_s) = Self::parse_data_line(chunk, option.format, block);
-            f_raw.push(freq);
-            s.extend_from_slice(&block_s);
-        }
-        Self::assemble(
-            option,
-            &mut f_raw,
-            &mut s,
-            nports,
-            block,
-            z0,
-            path,
-            comments.join("\n"),
-        )
+        Ok(())
     }
 
     /// Shared construction tail of both parse paths: sort + duplicate check,
@@ -1130,42 +1726,6 @@ impl Touchstone {
         })
     }
 
-    /// Convert one frequency-point block (`stride = 1 + 2×nports²` tokens,
-    /// frequency first) into interleaved re/im pairs. A Touchstone data row
-    /// is a formatting unit, not a semantic one — the block may have come
-    /// from several physical lines.
-    /// `value_tokens` is the block's S value count (`2×nports²`).
-    fn parse_data_line(
-        block: &[f64],
-        format: TouchstoneFormat,
-        value_tokens: usize,
-    ) -> (f64, Vec<f64>) {
-        let freq = block[0];
-        let pairs = &block[1..];
-        let mut s = Vec::with_capacity(pairs.len());
-        for pair in pairs.chunks(2) {
-            let (a, b) = (pair[0], pair[1]);
-            let c = match format {
-                TouchstoneFormat::RI => num_complex::Complex64::new(a, b),
-                TouchstoneFormat::MA => num_complex::Complex64::from_polar(a, b.to_radians()),
-                TouchstoneFormat::DB => {
-                    num_complex::Complex64::from_polar(10f64.powf(a / 20.0), b.to_radians())
-                }
-            };
-            s.push(c.re);
-            s.push(c.im);
-        }
-        debug_assert_eq!(s.len(), value_tokens);
-        // Touchstone v1.x 2-port files use N11, N21, N12, N22 column
-        // order; swap off-diagonals so internal storage is always
-        // row-major (N11, N12, N21, N22) regardless of port count.
-        if value_tokens == 8 {
-            s.swap(2, 4);
-            s.swap(3, 5);
-        }
-        (freq, s)
-    }
-
     /// Sort ascending + permute S blocks; duplicate frequency errors.
     /// Ascending axis skips reorder; otherwise radix + in-place cycle permutation.
     fn sort_and_check_f(
@@ -1350,7 +1910,7 @@ impl Touchstone {
         let (_, block) = Self::stride_block(nports, "")?;
         let mut out = Vec::with_capacity(data.len());
         for freq_data in data.chunks(block) {
-            let m = Self::matrix_from_interleaved(freq_data, nports);
+            let m = Self::matrix_from_interleaved(freq_data);
             // Exhaustive match, no wildcard: adding a TouchstoneParameter
             // variant is a compile error here until it is handled — a new
             // domain can never silently fall into another domain's math.
@@ -1372,17 +1932,18 @@ impl Touchstone {
         Ok(out)
     }
 
-    /// Row-major complex matrix from an interleaved f64 block.
-    fn matrix_from_interleaved(data: &[f64], n: usize) -> Vec<Complex64> {
-        data.chunks(2)
-            .map(|p| Complex64::new(p[0], p[1]))
-            .collect::<Vec<_>>()
-            .chunks(n)
-            .map(|row| row.to_vec())
-            .collect::<Vec<_>>()
-            .into_iter()
-            .flatten()
-            .collect()
+    /// Row-major complex matrix from an interleaved f64 block (one-shot form for
+    /// the read path, which converts a row once and hands the matrix back).
+    fn matrix_from_interleaved(data: &[f64]) -> Vec<Complex64> {
+        let mut out = Vec::with_capacity(data.len() / 2);
+        Self::push_complex_matrix(data, &mut out);
+        out
+    }
+
+    /// Append the interleaved block as a row-major matrix; flat storage needs none.
+    fn push_complex_matrix(data: &[f64], out: &mut Vec<Complex64>) {
+        out.clear();
+        out.extend(data.chunks(2).map(|p| Complex64::new(p[0], p[1])));
     }
 
     /// Append a row-major complex matrix to an interleaved f64 buffer.
@@ -1467,9 +2028,17 @@ impl Touchstone {
         s
     }
 
-    /// Row-major complex matrix multiply.
+    /// Product of two row-major complex matrices (one-shot form for the read path).
     fn mat_mul(a: &[Complex64], b: &[Complex64], n: usize) -> Vec<Complex64> {
-        let mut c = vec![Complex64::new(0.0, 0.0); n * n];
+        let mut out = vec![Complex64::new(0.0, 0.0); n * n];
+        Self::mat_mul_into(a, b, n, &mut out);
+        out
+    }
+
+    /// Accumulate `a × b` into `c`, which the caller owns.
+    fn mat_mul_into(a: &[Complex64], b: &[Complex64], n: usize, c: &mut Vec<Complex64>) {
+        c.clear();
+        c.resize(n * n, Complex64::new(0.0, 0.0));
         for i in 0..n {
             for k in 0..n {
                 let aik = a[i * n + k];
@@ -1481,12 +2050,21 @@ impl Touchstone {
                 }
             }
         }
-        c
     }
 
-    /// Gauss–Jordan inverse of a row-major complex matrix.
+    /// Gauss–Jordan inverse, one-shot form for the read path.
     fn invert(m: &[Complex64], n: usize) -> Vec<Complex64> {
-        let mut a: Vec<Complex64> = Vec::with_capacity(n * 2 * n);
+        let mut aug = Vec::with_capacity(n * 2 * n);
+        let mut out = Vec::with_capacity(n * n);
+        Self::invert_into(m, n, &mut aug, &mut out);
+        out
+    }
+
+    /// Invert `m` into `out` through `a`, the `[m | I]` working matrix; both
+    /// buffers belong to the caller, so a document reuses them row to row.
+    fn invert_into(m: &[Complex64], n: usize, a: &mut Vec<Complex64>, out: &mut Vec<Complex64>) {
+        a.clear();
+        a.reserve(n * 2 * n);
         for i in 0..n {
             for j in 0..n {
                 a.push(m[i * n + j]);
@@ -1527,13 +2105,13 @@ impl Touchstone {
                 }
             }
         }
-        let mut out = Vec::with_capacity(n * n);
+        out.clear();
+        out.reserve(n * n);
         for i in 0..n {
             for j in n..2 * n {
                 out.push(a[i * w + j]);
             }
         }
-        out
     }
 
     /// The frequency axis in hertz (forwarded from the inner [`Frequency`]).
@@ -1784,83 +2362,105 @@ impl Touchstone {
         }
         let (_, block) = Self::stride_block(nports, "")?;
         let mut out = Vec::with_capacity(s.len());
+        let mut sc = DomainScratch::default();
         for freq_s in s.chunks(block) {
-            let m = Self::matrix_from_interleaved(freq_s, nports);
-            let z = Self::s_to_z(&m, z0, nports);
-            // Exhaustive match, no wildcard: adding a TouchstoneParameter
-            // variant is a compile error here until it is handled — a new
-            // domain can never silently compute as another domain. S is
-            // answered from storage by the public accessor before this
-            // call; reaching the S arm is a dispatch bug (tested below).
-            let d = match domain {
-                TouchstoneParameter::S => {
-                    return Err(TouchstoneError::DispatchViolation {
-                        domain: domain.as_ref().to_owned(),
-                    });
-                }
-                TouchstoneParameter::Z => z.clone(),
-                TouchstoneParameter::Y => Self::invert(&z, nports),
-                TouchstoneParameter::G => Self::z_to_g(&z),
-                TouchstoneParameter::H => Self::z_to_h(&z),
-            };
-            Self::push_interleaved(&d, &mut out);
+            // S is answered from storage before this call; the check stays in the
+            // loop so an empty document still yields an empty body (tested below).
+            if matches!(domain, TouchstoneParameter::S) {
+                return Err(TouchstoneError::DispatchViolation {
+                    domain: domain.as_ref().to_owned(),
+                });
+            }
+            Self::push_interleaved(
+                Self::convert_row(domain, freq_s, nports, z0, &mut sc),
+                &mut out,
+            );
         }
         Ok(out)
     }
 
-    /// S → Z with real per-port z0: `Z = √z0 (I+S)(I−S)⁻¹ √z0` (the exact
-    /// inverse of [`Touchstone::z_to_s`]).
-    fn s_to_z(s: &[Complex64], z0: &Z0, n: usize) -> Vec<Complex64> {
-        let mut a = Vec::with_capacity(n * n);
-        let mut b = Vec::with_capacity(n * n);
+    /// One S row → one domain block, held in `sc` and returned as the block to
+    /// store: the accessors and the fused writer run this one dispatch. The match
+    /// is exhaustive, so a new `TouchstoneParameter` variant is a compile error
+    /// rather than a domain computing as another. Callers answer S beforehand.
+    fn convert_row<'s>(
+        domain: TouchstoneParameter,
+        s_row: &[f64],
+        n: usize,
+        z0: &Z0,
+        sc: &'s mut DomainScratch,
+    ) -> &'s [Complex64] {
+        Self::s_to_z(z0, n, s_row, sc);
+        let DomainScratch { z, aug, d, .. } = &mut *sc;
+        match domain {
+            // Z is already the answer; every other domain converts into `d`.
+            TouchstoneParameter::Z => return z,
+            TouchstoneParameter::Y => Self::invert_into(z, n, aug, d),
+            TouchstoneParameter::G => Self::z_to_g_into(z, d),
+            TouchstoneParameter::H => Self::z_to_h_into(z, d),
+            TouchstoneParameter::S => unreachable!("S is answered before this call"),
+        }
+        d
+    }
+
+    /// S → Z with real per-port z0: `Z = √z0 (I+S)(I−S)⁻¹ √z0` (the exact inverse
+    /// of [`Touchstone::z_to_s`]). Reads the interleaved row, writes `sc.z`, and
+    /// borrows every temporary from the caller.
+    fn s_to_z(z0: &Z0, n: usize, s_row: &[f64], sc: &mut DomainScratch) {
+        let DomainScratch {
+            a, b, aug, inv, z, ..
+        } = sc;
+        a.clear();
+        b.clear();
         for i in 0..n {
             for j in 0..n {
+                let s = Complex64::new(s_row[2 * (i * n + j)], s_row[2 * (i * n + j) + 1]);
                 let id = if i == j {
                     Complex64::new(1.0, 0.0)
                 } else {
                     Complex64::new(0.0, 0.0)
                 };
-                a.push(id + s[i * n + j]);
-                b.push(id - s[i * n + j]);
+                a.push(id + s);
+                b.push(id - s);
             }
         }
-        let inv = Self::invert(&b, n);
-        let m = Self::mat_mul(&a, &inv, n);
-        let mut z = m;
+        Self::invert_into(b, n, aug, inv);
+        Self::mat_mul_into(a, inv, n, z);
         for i in 0..n {
             for j in 0..n {
                 z[i * n + j] *= (z0.get(i) * z0.get(j)).sqrt();
             }
         }
-        z
     }
 
-    /// Z → G (2-port), from the port definitions
+    /// Z → G (2-port) into `out`, from the port definitions
     /// (`I1 = G11·V1 + G12·I2`, `V2 = G21·V1 + G22·I2`):
     /// `G = [[1/z11, -z12/z11],[z21/z11, Δz/z11]]`.
-    fn z_to_g(z: &[Complex64]) -> Vec<Complex64> {
+    fn z_to_g_into(z: &[Complex64], out: &mut Vec<Complex64>) {
         let (z11, z12, z21, z22) = (z[0], z[1], z[2], z[3]);
         let dz = z11 * z22 - z12 * z21;
-        vec![
+        out.clear();
+        out.extend_from_slice(&[
             Complex64::new(1.0, 0.0) / z11,
             -z12 / z11,
             z21 / z11,
             dz / z11,
-        ]
+        ]);
     }
 
-    /// Z → H (2-port), from the port definitions
+    /// Z → H (2-port) into `out`, from the port definitions
     /// (`V1 = H11·I1 + H12·V2`, `I2 = H21·I1 + H22·V2`):
     /// `H = [[Δz/z22, z12/z22],[-z21/z22, 1/z22]]`.
-    fn z_to_h(z: &[Complex64]) -> Vec<Complex64> {
+    fn z_to_h_into(z: &[Complex64], out: &mut Vec<Complex64>) {
         let (z11, z12, z21, z22) = (z[0], z[1], z[2], z[3]);
         let dz = z11 * z22 - z12 * z21;
-        vec![
+        out.clear();
+        out.extend_from_slice(&[
             dz / z22,
             z12 / z22,
             -z21 / z22,
             Complex64::new(1.0, 0.0) / z22,
-        ]
+        ]);
     }
 
     /// Complex interleaved → (mag, deg) pairs. Angles in degrees (spec).
@@ -1971,6 +2571,54 @@ impl Touchstone {
         Ok(String::from_utf8(out).expect("UTF-8 encoding is valid UTF-8 by construction"))
     }
 
+    /// Begin an incremental export for a caller whose sink sits across an FFI
+    /// boundary (the browser's `toWritable` pump): validate the request, encode
+    /// the header, hand back a cursor over the row chunks. Concatenating the
+    /// header with every chunk yields exactly [`Touchstone::to_bytes`]' bytes —
+    /// both walk this one chunk loop, so an incremental export cannot drift from
+    /// a one-shot one. Every logic error surfaces here, before the sink sees a
+    /// byte. `parameter`/`format`/`encoding` behave as in [`Touchstone::to_bytes`].
+    pub fn to_chunks(
+        &self,
+        parameter: TouchstoneParameter,
+        format: TouchstoneFormat,
+        encoding: Option<TouchstoneEncoding>,
+    ) -> Result<(Vec<u8>, TouchstoneChunks), TouchstoneError> {
+        let header = self.write_header(parameter, format, encoding)?;
+        let n = self.nports as usize;
+        let (_, block) = Self::stride_block(n, "")?;
+        Ok((header, self.row_chunks(parameter, format, block)))
+    }
+
+    /// Build the sequential cursor over the scaled axis: the shared tail of the
+    /// one-shot row loop and [`Touchstone::to_chunks`].
+    fn row_chunks(
+        &self,
+        parameter: TouchstoneParameter,
+        format: TouchstoneFormat,
+        block: usize,
+    ) -> TouchstoneChunks {
+        // Frequencies are written in the display unit carried by the axis.
+        let f = self
+            .frequency
+            .f_scaled()
+            .expect("owned axis, never dropped");
+        TouchstoneChunks {
+            parameter,
+            format,
+            n: self.nports as usize,
+            // The z0 snapshot keeps the body consistent with the header a
+            // caller already holds, whatever `set_z0` does afterwards.
+            z0: self.z0.clone(),
+            nchunks: f.len().div_ceil(ROW_CHUNK),
+            f,
+            // One `Arc` clone of the stored body: a refcount bump, never a copy.
+            s: Arc::clone(&self.s),
+            block,
+            chunk_index: 0,
+        }
+    }
+
     /// Byte-layer output engine: header encodes first, then rows render as
     /// ryu bytes; parallel steal + reorder above the spawn threshold.
     fn write_body<W: std::io::Write>(
@@ -2050,14 +2698,18 @@ impl Touchstone {
     ) -> Result<(), TouchstoneError> {
         let n = self.nports as usize;
         let (_, block) = Self::stride_block(n, "")?;
-        // Frequencies are written in the display unit carried by the axis.
-        let f = self
-            .frequency
-            .f_scaled()
-            .expect("owned axis, never dropped");
-        let npoints = f.len();
-        let nchunks = npoints.div_ceil(ROW_CHUNK);
+        // One builder scales the axis and counts chunks for both drivers.
+        let mut chunks = self.row_chunks(parameter, format, block);
+        let (npoints, nchunks) = (chunks.npoints(), chunks.nchunks());
         let workers = parse_workers(npoints).min(nchunks.max(1));
+        if workers == 1 {
+            // The same cursor an incremental export hands out: one sequential
+            // chunk loop behind every single-threaded export.
+            while let Some(bytes) = chunks.next_chunk() {
+                sink.write_all(&bytes).map_err(Self::write_io_err)?;
+            }
+            return Ok(());
+        }
         let ctx = RowCtx {
             parameter,
             format,
@@ -2067,49 +2719,40 @@ impl Touchstone {
         let mut staged: std::collections::BTreeMap<usize, Vec<u8>> =
             std::collections::BTreeMap::new();
         let mut expect = 0usize;
-        if workers == 1 {
-            for ci in 0..nchunks {
-                let rows = Self::chunk_rows(ci, npoints);
-                let bytes = Self::render_chunk(&ctx, &f, &self.s, rows, block);
+        let next = std::sync::atomic::AtomicUsize::new(0);
+        let (f, s) = (&chunks.f, chunks.s.as_slice());
+        std::thread::scope(|sc| -> Result<(), TouchstoneError> {
+            // Channel built inside the scope body: an early `?` below then
+            // drops the receiver before join, waking a blocked worker.
+            let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(8);
+            for _ in 0..workers {
+                let tx = tx.clone();
+                let next = &next;
+                sc.spawn(move || {
+                    loop {
+                        let ci = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if ci >= nchunks {
+                            break;
+                        }
+                        let rows = Self::chunk_rows(ci, npoints);
+                        let bytes = Self::render_chunk(&ctx, f, s, rows, block);
+                        // A failed send means the receiver is gone: stop.
+                        if tx.send((ci, bytes)).is_err() {
+                            break;
+                        }
+                    }
+                });
+            }
+            drop(tx);
+            while expect < nchunks {
+                // Workers send every chunk they take or stop on a closed
+                // channel, so the receiver cannot drain early.
+                let (ci, bytes) = rx.recv().expect("one chunk per row block");
                 staged.insert(ci, bytes);
                 Self::flush_prefix(&mut sink, &mut staged, &mut expect)?;
             }
-        } else {
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let (f, s) = (&f, self.s.as_slice());
-            std::thread::scope(|sc| -> Result<(), TouchstoneError> {
-                // Channel built inside the scope body: an early `?` below then
-                // drops the receiver before join, waking a blocked worker.
-                let (tx, rx) = std::sync::mpsc::sync_channel::<(usize, Vec<u8>)>(8);
-                for _ in 0..workers {
-                    let tx = tx.clone();
-                    let next = &next;
-                    sc.spawn(move || {
-                        loop {
-                            let ci = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                            if ci >= nchunks {
-                                break;
-                            }
-                            let rows = Self::chunk_rows(ci, npoints);
-                            let bytes = Self::render_chunk(&ctx, f, s, rows, block);
-                            // A failed send means the receiver is gone: stop.
-                            if tx.send((ci, bytes)).is_err() {
-                                break;
-                            }
-                        }
-                    });
-                }
-                drop(tx);
-                while expect < nchunks {
-                    // Workers send every chunk they take or stop on a closed
-                    // channel, so the receiver cannot drain early.
-                    let (ci, bytes) = rx.recv().expect("one chunk per row block");
-                    staged.insert(ci, bytes);
-                    Self::flush_prefix(&mut sink, &mut staged, &mut expect)?;
-                }
-                Ok(())
-            })?;
-        }
+            Ok(())
+        })?;
         Ok(())
     }
 
@@ -2130,11 +2773,13 @@ impl Touchstone {
         let mut out = Vec::with_capacity(rows.len() * (block + 1) * 8);
         let mut buf = ryu::Buffer::new();
         let mut scratch = Vec::with_capacity(block);
+        let mut math = DomainScratch::default();
         for i in rows {
             let row = &mut RowBuf {
                 ryu_buf: &mut buf,
                 out: &mut out,
                 scratch: &mut scratch,
+                math: &mut math,
             };
             Self::render_row_fused(ctx, row, f[i], &s[i * block..(i + 1) * block]);
         }
@@ -2174,22 +2819,13 @@ impl Touchstone {
             ryu_buf,
             out,
             scratch,
+            math,
         } = row;
         scratch.clear();
         if parameter == TouchstoneParameter::S {
             scratch.extend_from_slice(s_row);
         } else {
-            let m = Self::matrix_from_interleaved(s_row, n);
-            let z = Self::s_to_z(&m, z0, n);
-            let d = match parameter {
-                TouchstoneParameter::Z => z,
-                TouchstoneParameter::Y => Self::invert(&z, n),
-                TouchstoneParameter::G => Self::z_to_g(&z),
-                TouchstoneParameter::H => Self::z_to_h(&z),
-                // S is handled above; reaching this arm is a dispatch bug.
-                TouchstoneParameter::S => unreachable!("S arm handled above"),
-            };
-            Self::push_interleaved(&d, scratch);
+            Self::push_interleaved(Self::convert_row(parameter, s_row, n, z0, math), scratch);
         }
         // Internal storage is row-major (N11, N12, N21, N22); v1.x 2-port
         // files use N11, N21, N12, N22 — swap off-diagonals back at the
@@ -2564,6 +3200,57 @@ mod tests {
         let msg = err.to_string();
         assert!(msg.contains("writing touchstone"), "{msg}");
         assert!(sink.written > 0, "the header must reach the sink first");
+    }
+
+    #[test]
+    fn chunked_export_concatenates_to_the_one_shot_bytes() {
+        // The cursor an FFI pump drives (browser `toWritable`) yields what the
+        // one-shot export yields: header first, then every row chunk in order.
+        // The one-shot here runs on the write pool (2 chunks), so equality also
+        // proves the two drivers cannot drift on boundaries or ordering.
+        let ts = one_port_sweep(ROW_CHUNK + 5);
+        let (header, mut chunks) = ts
+            .to_chunks(TouchstoneParameter::S, TouchstoneFormat::RI, None)
+            .unwrap();
+        assert_eq!(chunks.nchunks(), 2, "one full chunk plus the tail");
+        let mut out = header;
+        let mut rendered = 0;
+        while let Some(bytes) = chunks.next_chunk() {
+            out.extend_from_slice(&bytes);
+            rendered += 1;
+        }
+        assert_eq!(rendered, chunks.nchunks(), "one chunk per counted chunk");
+        assert_eq!(
+            out,
+            ts.to_bytes(TouchstoneParameter::S, TouchstoneFormat::RI, None)
+                .unwrap(),
+            "an incremental export must be the one-shot bytes"
+        );
+        assert!(chunks.next_chunk().is_none(), "a spent cursor stays spent");
+    }
+
+    #[test]
+    fn chunked_export_counts_nothing_and_errors_before_any_chunk() {
+        // An empty axis has no row chunks, yet the header alone is a valid
+        // export; a rejected request errors before a caller's sink exists.
+        let empty = one_port_sweep(0);
+        let (header, mut chunks) = empty
+            .to_chunks(TouchstoneParameter::S, TouchstoneFormat::MA, None)
+            .unwrap();
+        assert_eq!(chunks.nchunks(), 0);
+        assert!(chunks.next_chunk().is_none());
+        assert_eq!(
+            header,
+            empty
+                .to_bytes(TouchstoneParameter::S, TouchstoneFormat::MA, None)
+                .unwrap(),
+            "an empty body is just the header"
+        );
+        // G/H need two ports: to_chunks rejects before handing out a chunk.
+        let err = one_port_sweep(3)
+            .to_chunks(TouchstoneParameter::G, TouchstoneFormat::RI, None)
+            .unwrap_err();
+        assert!(err.to_string().contains("only for 2-port"), "{err}");
     }
 
     #[test]

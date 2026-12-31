@@ -184,3 +184,74 @@ fn g_h_non_two_port_errors() {
         "error must quote domain G and nports 3, got: {msg}"
     );
 }
+
+const Z_BITS: &str = concat!(
+    "404cf6287cc5d1fec04f21b766fc1705402695b6ebea696a40384a1ab047c660",
+    "402b3acb801f61bac0174be1fd082853404bf8b475633f7fc01389a4a2c77808",
+    "40365eff813c0eaa40368820595a2467c035907b9466498a4028f422082c3869",
+    "402a92b73e75a2cec00184068caebf8e404ca7e5b569c8ca4025f730b83f0737",
+);
+
+const Y_BITS: &str = concat!(
+    "3f7d87bcfcd1c92b3f82bf957937c48f3f680445e74b895fbf73578bfa814974",
+    "bf64f6e5dc4e5e77bf5bdda653bc18253f91cfb2f5d5c65b3f685b139a749297",
+    "3f9a804b65613508bf926d5b8de2301f3f6b3495d2f79c31bf8ab582cee9f150",
+    "bf7114cae79db8e43f78692e0f1153d83f918fefec7832e3bf21deda82dbde29",
+);
+
+const G_BITS: &str = concat!(
+    "3f8067463d79d2273f81a1ef49eb07a93fbe61a4babf232cbfd2ac5ad6cff233",
+    "3fc46060c9ffb68c3fb210eeb33c63db404bee038cdfb72dc0231893d359b2a5",
+    "3f96b910f2c27336bf96e2d761037dc63fc98eb79d6fe4b7bfe8484683cb49d1",
+    "3fcf79a118f94a40bfd61d4146c7335d404d26ce975209b83fdda9ccdea932a8",
+);
+
+const H_BITS: &str = concat!(
+    "404a8c57b59c987cc050dae9da53e1423fc4d391af691faa3fdcb2655691ecd4",
+    "bfd0090098ed12c83fb50d2b46e11c2c3f922a75f2c924d53f59608d3d04b8c9",
+    "403a0beb57cbcd7e40321c70189aa930bfd4a70cef9a3eb73fd1e3fcb5a69e94",
+    "bfcbb81d152c2b763fb46759e376757a3f913bfbc830b98bbf6a6bd7674af19f",
+);
+
+/// The stored bit pattern of a domain output, as one hex string per value.
+fn bit_pattern(values: &[f64]) -> String {
+    values
+        .iter()
+        .map(|v| format!("{:016x}", v.to_bits()))
+        .collect()
+}
+
+/// Bit-exact pin over the forward domain chain (`s_to_z` → `invert` → `mat_mul`
+/// → `z_to_g`/`z_to_h`). Every other test here compares with a tolerance, so a
+/// change that moves results by one ULP — a scratch buffer left dirty, an
+/// operation order that reassociates — would pass them all.
+#[test]
+fn domain_chain_bit_patterns_are_pinned() {
+    let doc = concat!(
+        "# GHZ S RI R 50 75\n",
+        "1.5 0.31 -0.42 0.11 0.02 -0.03 0.2 -0.15 -0.07\n",
+        "2.5 -0.25 0.35 0.14 -0.08 -0.19 0.23 -0.11 0.06\n",
+    );
+    let model = Touchstone::from_bytes(doc.as_bytes(), None, Some("dut.s2p"), None)
+        .expect("2-port RI file");
+    assert_eq!(
+        bit_pattern(&model.z()),
+        Z_BITS,
+        "z output moved by at least one bit"
+    );
+    assert_eq!(
+        bit_pattern(&model.y()),
+        Y_BITS,
+        "y output moved by at least one bit"
+    );
+    assert_eq!(
+        bit_pattern(&model.g().expect("2-port G")),
+        G_BITS,
+        "g output moved"
+    );
+    assert_eq!(
+        bit_pattern(&model.h().expect("2-port H")),
+        H_BITS,
+        "h output moved"
+    );
+}

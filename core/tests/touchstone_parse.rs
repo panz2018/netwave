@@ -684,40 +684,33 @@ fn dirty_corpus_parses_bit_identical_to_clean_layout() {
 }
 
 #[test]
-fn multi_block_line_falls_back_to_token_stream() {
-    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
-    // One row carrying two 1-port blocks (6 tokens = 2×stride): legal
-    // Touchstone, but not one block per row, so the fast path must refuse it.
+fn multi_block_line_parses_like_clean_rows() {
+    // One row carrying two 1-port blocks (6 tokens = 2×stride): legal Touchstone
+    // that is not one block per row, so the scan rewrites it into blocks.
     let packed = "# GHZ S RI R 50\n1.0 0.1 -0.2 2.0 0.3 -0.4\n3.0 0.5 0.6";
     let clean = "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n3.0 0.5 0.6";
     let a = Touchstone::from_text(packed, Some(1), None).unwrap();
     let b = Touchstone::from_text(clean, Some(1), None).unwrap();
     assert_eq!(a.f(), b.f());
     assert_eq!(bits(a.s()), bits(b.s()));
-    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
-    assert!(fb1 > fb0, "packed row must take the token-stream path");
 }
 
 #[test]
-fn block_spanning_rows_falls_back_to_token_stream() {
-    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
-    // A 2-port block (stride 9) split across three rows: legal per the
-    // "row is a formatting unit" contract, refused by the fast path.
+fn block_spanning_rows_parses_like_one_clean_row() {
+    // A 2-port block (stride 9) split across three rows: legal per the "row is a
+    // formatting unit" contract, so the scan forms the block across the rows.
     let split = "# GHZ S RI R 50\n1.0 1 2 3 4\n5 6\n7 8\n";
     let whole = "# GHZ S RI R 50\n1.0 1 2 3 4 5 6 7 8\n";
     let a = Touchstone::from_text(split, Some(2), None).unwrap();
     let b = Touchstone::from_text(whole, Some(2), None).unwrap();
     assert_eq!(a.f(), b.f());
     assert_eq!(bits(a.s()), bits(b.s()));
-    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
-    assert!(fb1 > fb0, "split block must take the token-stream path");
 }
 
 #[test]
-fn fallback_document_keeps_blank_and_later_option_lines() {
-    let (_fast0, fb0) = netwave::touchstone::parse_path_counters();
-    // The token-stream parser owns the same dirty shapes as the fast path: a
-    // blank line and a second option line change nothing, first `#` wins.
+fn packed_rows_keep_blank_and_later_option_lines() {
+    // A blank line and a second option line change nothing: first `#` wins, and
+    // the packed rows around them still form blocks.
     let dirty = "# GHZ S RI R 50\n# MHZ Z MA R 75\n\n1.0 0.1 -0.2 2.0 0.3 -0.4\n";
     let clean = "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n";
     let a = Touchstone::from_text(dirty, Some(1), None).unwrap();
@@ -725,22 +718,16 @@ fn fallback_document_keeps_blank_and_later_option_lines() {
     assert_eq!(a.f(), b.f());
     assert_eq!(bits(a.s()), bits(b.s()));
     assert_eq!(a.parameter().as_ref(), "S", "the first option line wins");
-    let (_fast1, fb1) = netwave::touchstone::parse_path_counters();
-    assert!(fb1 > fb0, "packed row must take the token-stream path");
 }
 
 #[test]
-fn fallback_document_converts_db_blocks() {
-    // DB decoding on the token-stream path must agree with the fast path.
+fn packed_db_rows_decode_bit_exactly() {
+    // DB decoding must agree block for block whether rows pack or split them.
     let packed = "# GHZ S DB R 50\n1.0 -6.020599913279624 45 2.0 -3.010299956639812 90\n";
     let rows = "# GHZ S DB R 50\n1.0 -6.020599913279624 45\n2.0 -3.010299956639812 90\n";
     let a = Touchstone::from_text(packed, Some(1), None).unwrap();
     let b = Touchstone::from_text(rows, Some(1), None).unwrap();
-    assert_eq!(
-        bits(a.s()),
-        bits(b.s()),
-        "DB must decode bit-exactly on both paths"
-    );
+    assert_eq!(bits(a.s()), bits(b.s()), "DB must decode bit-exactly");
 }
 
 #[test]
@@ -760,24 +747,6 @@ fn parallel_fill_reports_the_first_bad_token_in_document_order() {
     assert!(
         msg.contains("bad-early") && !msg.contains("bad-late"),
         "must quote the earliest bad token, got: {msg}"
-    );
-}
-
-#[test]
-fn clean_file_takes_the_line_aware_fast_path() {
-    let (fast0, fb0) = netwave::touchstone::parse_path_counters();
-    let ts = Touchstone::from_text(
-        "# GHZ S RI R 50\n1.0 0.1 -0.2\n2.0 0.3 -0.4\n",
-        Some(1),
-        None,
-    )
-    .unwrap();
-    assert_eq!(ts.npoints().unwrap(), 2);
-    let (fast1, fb1) = netwave::touchstone::parse_path_counters();
-    assert_eq!(fb1, fb0, "clean one-block-per-row file must not fall back");
-    assert!(
-        fast1 > fast0,
-        "clean file must take the line-aware fast path"
     );
 }
 
