@@ -80,8 +80,11 @@
 - [x] 8.3 旧名清零（锚点 `旧名清零`）：改名/删除符号的退役残留由门禁从 diff 机器推导、自判卷；`parse_path_counters` 随慢路退役的去向记在 commit message（已定裁决 `slow-path-counters-retired`） 验证: `pnpm check`
 - [x] 8.4 引用归位（锚点 `引用归位`）：对每个改名/删除条目 grep 全仓 spec 与文档散文逐条确认已随改动更新，死引用即改；`.vscode/settings.json` 与 `.vscode/extensions.json` 的去向：整个 `.vscode/` 删除（本机已不用 VS Code，注入还写死机器专属路径），三件套 export 行随之从 `python/README.md` 删除；`scripts/check_pyo3_env.py` 与 `scripts/tests/test_check_pyo3_env.py` 的去向：构建形状修正后无坑可拦，随裁决 `pyo3-link-shape` 删除，判据本体是 `core/scripts/test.sh` 里看门狗的构建参数 验证: `pnpm check`
 - [x] 8.5 三轴 review（锚点 `三轴`）：按 governance spec「元规则 review 三轴」对照本 change 工件审实现 diff，diff 文件集逐文件对上本文件，docs 教学式与注释规范同轴核查，硬伤清零才准入 `pnpm check:outdated` 验证: `pnpm check`
-- [x] 8.6 迟到追加（锚点 `迟到追加`）：收尾复查「已定裁决」每个关键词的载体任务已打勾，apply 中途新拍板已追加并补任务行（2026-12-30 拷问轮追加裁决，本项随之重开；本轮复查：两节 41 个关键词逐一对上已打勾载体，唯一无已打勾载体的是 `npm-global-deferred`，其载体 8.7 按该裁决本轮不处理） 验证: `pnpm check:meta`
-- [ ] 8.7 跑 `pnpm check:outdated`（锚点 `check:outdated`）并按 dependency-upgrade spec 消化所报 LAG 至 SUMMARY 归零，复跑至退出码 0；机器级全局 npm 那一项按已定裁决 `npm-global-deferred` 本轮不处理，本项保持未打勾 验证: `pnpm check:outdated`
+- [x] 8.6 迟到追加（锚点 `迟到追加`）：收尾复查「已定裁决」每个关键词的载体任务已打勾，apply 中途新拍板已追加并补任务行（2026-12-30 拷问轮追加裁决，本项随之重开；本轮复查：两节 41 个关键词逐一对上已打勾载体（`npm-global-deferred` 的载体 8.7 随该裁决 2026-12-31 复批打勾）） 验证: `pnpm check:meta`
+- [x] 8.7 跑 `pnpm check:outdated`（锚点 `check:outdated`）并按 dependency-upgrade spec 消化所报 LAG 至 SUMMARY 归零，复跑至退出码 0；机器级全局 npm 那一项按已定裁决 `npm-global-deferred` 当轮不处理（该裁决 2026-12-31 复批为当轮限定，见 proposal） 验证: `pnpm check:outdated`
+      · 收尾实测：体检报 14 LAG（cargo 13、tarball 1）全部消化——cargo lockfile 升到最高兼容版，
+      `wasm-bindgen-cli` 按 crate 版本配套重装；复跑体检 `SUMMARY: 0 LAG` 退出码 0。npm 实测已是
+      最新（缓办对象消失），验收按触及面跑 `pnpm check` + `pnpm test`（四端覆盖率全 100%、对拍绿）
 
 ## 收尾拍板批次（2026-12-30）
 
@@ -89,6 +92,6 @@
 - [x] 10.1 修本 change 自己没做好的六处（不是新功能）：`dead-type-and-false-comments`、`browser-export-compared-by-tol`、`local-bench-gate-advisory`、`test-lock-race-fix`、`gate-exemption-self-test`、`pyo3-link-shape`（钩子里那次 `cannot find -lpython3.13` 的真因与构建形状见该裁决）（`thin-shell-sink-to-core` 与 `gate-exemption-self-test` 的「壳内非数字参数报错」那半是池的附属项，随 `pool-decision-deferred` 留后处理） 验证: `pnpm check`
 - [x] 10.2 `pool-threshold-1m` + `pool-decision-deferred`：真 Chromium 尺寸扫描已量出盈亏点（≈45 万行 w4 / ≈80 万行 w18，触发区间 −12%～−35%，峰值内存 +30%，spawn 86× 于 Node），两条已写死判据互斥，删/留本轮不判、池代码原样留在工作树，数据与取舍表见 `Plan/待拍板与缓办清单.md`「解析池的真 Chromium 尺寸扫描」一节 验证: `pnpm test:browser`
 - [x] 10.3 `comment-gate-widening`：注释闸门加中文考古叙述词与反引号连字符代号并补自测 验证: `pnpm check`
-- [x] 10.4 `code-slim-no-perf-cost`：按 Plan 待圈定表执行的非池部分——`TouchstoneChunks::npoints` 降私有、worker 臂名补闸门登记、命名歧义四处改名（`onProgress(chunksDone, chunksTotal)`、`total()`→`nchunks()`、臂 `exportStart`→`toChunks`、`Scan::data`→`rows_buffer`）、`fromFile` 注释纠错、动词豁免理由纠错、冷路径合并（按编码渲染 / 注释拼接 / 几何与轴收尾收成 `resolve_layout`+`resolve_axis`）；「`fromBytes` 低于阈值时 pass-1 双跑」与错误优先级阶梯、`POOL_MIN_ROWS` 改名随 `pool-decision-deferred` 留后处理，取舍与未合并理由记在 Plan 待圈定表 验证: `pnpm test`
+- [x] 10.4 `code-slim-no-perf-cost`：按 Plan 待圈定表执行的非池部分——`TouchstoneChunks::npoints` 降私有、worker 臂名补闸门登记、命名歧义四处改名（`onProgress(chunksDone, chunksTotal)`、`total()`→`nchunks()`、臂 `exportStart`→`toChunks`、`Scan::data`→`rows_buffer`）、`fromFile` 注释纠错、动词豁免理由纠错、冷路径合并（按编码渲染 / 注释拼接 / 几何与轴收尾收成 `resolve_layout`+`resolve_axis`）；「`fromBytes` 低于阈值时 pass-1 双跑」与错误优先级阶梯、`POOL_MIN_ROWS` 改名随 `pool-decision-deferred` 留后处理，取舍与未合并理由记在 `Plan/待拍板与缓办清单.md`「解析池的真 Chromium 尺寸扫描」附属项段 验证: `pnpm test`
 - [x] 10.5 `ma-pin-host-libm` + LL-096 复发（修 CI 两格）：`browser/scripts/test.sh` 取 checkout root 的第二处 `.ll` 匹配改 `[\\/]+` 并补 roots 空值守卫（Windows 连红五轮的真因）；MA pin 移入 `pins::LIBM_SHAPES` 按 15 位有效数字评，两个驱动测试改走 `pins::TABLES`；账本补 LL-096 复发一条与 LL-042「超越函数结果是计算值」补充一条 验证: `pnpm test:rs`
 - [x] 10.6 `pyo3-link-shape` 的平台尾差（修 CI 第三格）：macOS 上 extension-module 的 cdylib 不链 libpython，裸 `cargo build` 缺 `-undefined dynamic_lookup` → `rust (darwin-arm64)` Undefined symbols（maturin 自己补该参数故 maturin 格一直绿）；`python/build.rs` 改调上游 `pyo3_build_config::add_extension_module_link_args()`，账本 LL-014 补复发一条并等量压缩抵账 验证: `pnpm test:rs`
