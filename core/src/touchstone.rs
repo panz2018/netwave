@@ -1,19 +1,16 @@
 //! Touchstone file model: the `Touchstone` class, its vocabulary enums, and
-//! its error type.
-//!
-//! This module is the single source of truth for the Touchstone vocabulary
-//! (parameter domains, text formats, and byte-boundary encodings) and for
-//! every parse/construct error.
-//! Bindings expose the enums by reflection, never by copying a name list.
+//! its error type. This module is the single source of truth for the Touchstone
+//! vocabulary (parameter domains, text formats, byte-boundary encodings) and
+//! every parse/construct error; bindings expose the enums by reflection, never
+//! by copying a name list.
 //!
 //! # Storage model
 //!
 //! A `Touchstone` owns a [`crate::frequency::Frequency`] axis, one interleaved
-//! f64 S matrix, a per-port real reference impedance
-//! `z0`, and metadata (`name`/`comments`/`version`/`parameter`). Parsing,
-//! domain conversion, and text rendering are all private helpers; the public
-//! data surface is the domain shortcut properties plus the unified accessor
-//! [`Touchstone::data`].
+//! f64 S matrix, a per-port real reference impedance `z0`, and metadata
+//! (`name`/`comments`/`version`/`parameter`). Parsing, domain conversion and
+//! text rendering are private helpers; the public data surface is the domain
+//! shortcut properties plus the unified accessor [`Touchstone::data`].
 
 use std::str::FromStr;
 use std::sync::Arc;
@@ -101,11 +98,10 @@ impl FromStr for TouchstoneFormat {
 /// [`Touchstone::from_bytes`] / [`Touchstone::to_bytes`].
 ///
 /// The canonical spelling comes from the strum serialize attribute
-/// (`"UTF-8"` / `"ISO-8859-1"`).
-/// This enum is the only place any encoding name appears in the repository;
-/// bindings expose it by reflection. The whitelist is deliberately narrow:
-/// an intentional subset of Python `codecs.lookup`'s full alias set — only
-/// the spellings below resolve, everything else errors.
+/// (`"UTF-8"` / `"ISO-8859-1"`). This enum is the only place any encoding name
+/// appears in the repository; bindings expose it by reflection. The whitelist is
+/// deliberately narrow: an intentional subset of Python `codecs.lookup`'s full
+/// alias set — only the spellings below resolve, everything else errors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, EnumIter)]
 pub enum TouchstoneEncoding {
     /// UTF-8 (the write default; BOM stripped on the read path).
@@ -291,11 +287,10 @@ pub enum TouchstoneError {
 }
 
 /// A parsed Touchstone file: the state class holding the frequency axis,
-/// interleaved S data, per-port reference impedance, and metadata.
-///
-/// Construction IS parsing: every factory ([`Touchstone::from_text`] and the
-/// binding-side file/URL factories) returns a fully validated object or a
-/// [`TouchstoneError`]. There is no two-phase load.
+/// interleaved S data, per-port reference impedance, and metadata. Construction
+/// IS parsing: every factory ([`Touchstone::from_text`] and the binding-side
+/// file/URL factories) returns a fully validated object or a [`TouchstoneError`]
+/// — there is no two-phase load.
 // The Rust type is plain (no binding attributes): the class wrappers live
 // in the glue crates (same pattern as `Frequency`).
 #[derive(Debug)]
@@ -1623,8 +1618,7 @@ impl Touchstone {
     /// participates. Enabled by `native-http` (reqwest/rustls); the browser
     /// reaches `from_url` through its own fetch glue and calls core's
     /// `from_bytes`, so it never enables this feature. The URL's last path
-    /// segment feeds the name pipeline; explicit `nports` overrides the
-    /// filename inference (as in [`Touchstone::from_bytes`]).
+    /// segment feeds the name pipeline; explicit `nports` overrides it.
     #[cfg(feature = "native-http")]
     pub async fn from_url(
         url: &str,
@@ -1885,13 +1879,11 @@ impl Touchstone {
         }
     }
 
-    /// Convert non-S domain data into S (the only stored domain). Shared by
-    /// the parser and the data constructor — single implementation. Callers
-    /// answer S themselves (storage passthrough, no copy) before calling,
-    /// so `parameter` is always one of Z/Y/G/H here.
-    ///
-    /// Real reference impedances only (spec forbids complex), so the
-    /// power-wave and traveling-wave definitions coincide:
+    /// Convert non-S domain data into S (the only stored domain), shared by the
+    /// parser and the data constructor — single implementation. Callers answer S
+    /// themselves (storage passthrough, no copy), so `parameter` here is always
+    /// one of Z/Y/G/H. Real reference impedances only (spec forbids complex), so
+    /// the power-wave and traveling-wave definitions coincide:
     /// `S = √Z0⁻¹ (Z − Z0)(Z + Z0)⁻¹ √Z0` (and the Y-dual
     /// `S = √Z0⁻¹ (I − Z0·Y)(I + Z0·Y)⁻¹ √Z0`). G/H convert to Y/Z first
     /// (2-port closed form; other port counts error).
@@ -2158,14 +2150,12 @@ impl Touchstone {
     }
 
     /// Build from pure data (no file): frequency axis, interleaved data in
-    /// domain `parameter`, scalar-or-per-port real `z0`. The data converts
-    /// to S at construction (shared [`Touchstone::convert_to_s`]); version
-    /// derives from the z0 VALUES here (all-equal → `"1.0"`, differing →
-    /// `"1.1"`) — unlike parsing, which records the version from the file.
-    ///
-    /// This is the single data entry on every platform (`fromX` factories,
-    /// no bare constructor): the bindings expose it as
-    /// `from_data`/`fromData` alongside `fromText`/`fromFile`/`fromUrl`.
+    /// domain `parameter`, scalar-or-per-port real `z0`. Data converts to S at
+    /// construction (shared [`Touchstone::convert_to_s`]); version derives from
+    /// the z0 VALUES (all-equal → `"1.0"`, differing → `"1.1"`), unlike parsing,
+    /// which records the version from the file. This is the single data entry on
+    /// every platform (`fromX` factories, no bare constructor): bindings expose
+    /// it as `from_data`/`fromData` alongside `fromText`/`fromFile`/`fromUrl`.
     ///
     /// Validation: `data.len() == npoints × nports² × 2`; `z0` length 1 or
     /// nports; no duplicate frequencies (shuffled input sorts ascending);
@@ -2516,9 +2506,9 @@ impl Touchstone {
     }
 
     /// Build the full write path: a property cannot take a parameter, so this
-    /// composes the output filename from `name`/`parameter`/`nports`.
+    /// composes the output filename from `name`/`parameter`/`nports`, where
     /// `parameter` is the domain actually being written (the write verb's
-    /// argument), so the extension always matches the file's real content.
+    /// argument) — the extension always matches the file's real content.
     /// Four shapes:
     /// - empty → `name.{P}Np`
     /// - directory → `dir/name.{P}Np` (native `is_dir()` probe)
@@ -2529,8 +2519,8 @@ impl Touchstone {
     ///
     /// Pure string logic with one optional native `is_dir()` probe (harmless on
     /// wasm, where a trailing slash is the directory signal), so it is public
-    /// and unconditional: both core's native `to_file` and the browser
-    /// `toFile` glue reuse it.
+    /// and unconditional: core's native `to_file` and the browser `toFile`
+    /// glue both reuse it.
     pub fn write_path(&self, path: Option<&str>, parameter: TouchstoneParameter) -> String {
         // Lowercase extension (`.z2p`): the closed grammar `\.[ghsyz]\d+p`
         // in its canonical written form, matching the spec scenarios.

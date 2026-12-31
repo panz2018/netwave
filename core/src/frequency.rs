@@ -99,14 +99,12 @@ impl From<PointCountOverflow> for NpointsError {
 impl FromStr for FrequencyUnit {
     type Err = Error;
 
-    /// Parse a unit name case-insensitively (`"ghz"`/`"GHZ"`/`"GHz"` all
-    /// yield [`FrequencyUnit::GHz`]; Touchstone option lines use uppercase,
-    /// user code often lowercase).
-    ///
-    /// Hand-written instead of strum's `EnumString`: the generated
-    /// `ParseError` does not carry the offending input, which the error
-    /// contract requires. Matching loops over `iter()` + `as_ref()`, so
-    /// the vocabulary stays in the enum definition only.
+    /// Parse a unit name case-insensitively (`"ghz"`/`"GHZ"`/`"GHz"` all yield
+    /// [`FrequencyUnit::GHz`]; Touchstone option lines use uppercase, user code
+    /// often lowercase). Hand-written instead of strum's `EnumString`: the
+    /// generated `ParseError` does not carry the offending input, which the error
+    /// contract requires. Matching loops over `iter()` + `as_ref()`, so the
+    /// vocabulary stays in the enum definition only.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         FrequencyUnit::iter()
             .find(|u| u.as_ref().eq_ignore_ascii_case(s))
@@ -117,11 +115,10 @@ impl FromStr for FrequencyUnit {
 /// A frequency unit: SI prefix + hertz.
 ///
 /// The variant name IS the canonical spelling (`kHz` = kilo + hertz,
-/// multiplier 10^3). This enum is the only place any unit name appears in
-/// the repository; each binding's enum is generated mechanically from
-/// this definition, never by copying a name list.
-/// Multipliers are exact powers of ten (10^3n), representable bit-exactly
-/// in f64 — see [`FrequencyUnit::multiplier`].
+/// multiplier 10^3), and this enum is the only place any unit name appears:
+/// each binding's enum is generated from this definition, never a copied list.
+/// Multipliers are exact powers of ten (10^3n), bit-exact in f64 — see
+/// [`FrequencyUnit::multiplier`].
 // `kHz` is the correct SI spelling (lowercase prefix k); the Rust naming
 // convention cannot apply to unit symbols.
 #[allow(non_camel_case_types)]
@@ -140,16 +137,12 @@ pub enum FrequencyUnit {
 impl FrequencyUnit {
     /// Multiply a value expressed in this unit to obtain hertz.
     ///
-    /// The multiplier of an SI prefix is exactly 10^3n (kilo 10^3, mega
-    /// 10^6, giga 10^9, tera 10^12); every value here is a power of ten
-    /// exactly representable in f64, so conversions are bit-exact and no
-    /// tolerance is ever needed. Internal helper: deliberately NOT exposed
-    /// to py/ts — bindings read variant names from this enum, never numeric
-    /// tables.
-    ///
-    /// The `match` is exhaustive on purpose: adding an enum variant without
-    /// a multiplier here fails to compile, so a name can never ship without
-    /// its value.
+    /// An SI prefix's multiplier is exactly 10^3n (kilo 10^3 … tera 10^12):
+    /// every value here is a power of ten exactly representable in f64, so
+    /// conversions are bit-exact and no tolerance is ever needed. Internal
+    /// helper: deliberately NOT exposed to py/ts — bindings read variant names
+    /// from this enum, never numeric tables. The `match` is exhaustive on
+    /// purpose: a variant added without its multiplier fails to compile.
     pub const fn multiplier(self) -> f64 {
         match self {
             FrequencyUnit::Hz => 1e0,
@@ -162,9 +155,8 @@ impl FrequencyUnit {
 
     /// Reconstruct a unit from its definition-order ordinal (0 = Hz, 1 = kHz,
     /// …). The JS boundary carries units as plain numbers (the glue enum is
-    /// numeric), so glue converts back here — keeping the ordinal↔variant
-    /// mapping in one place instead of duplicating the variant list per
-    /// binding. Internal helper: deliberately not exposed to py/ts.
+    /// numeric), so glue converts back here — one place for the ordinal↔variant
+    /// mapping instead of a variant list per binding. Not exposed to py/ts.
     pub fn from_ordinal(ordinal: u8) -> Option<Self> {
         Self::iter().nth(ordinal as usize)
     }
@@ -175,9 +167,8 @@ impl FromStr for WavelengthUnit {
 
     /// Parse a wavelength unit name case-insensitively (`"MM"`/`"mm"` both
     /// yield [`WavelengthUnit::mm`]). Hand-written over strum's `EnumString`
-    /// for the same reason as [`FrequencyUnit::from_str`]: the error must
-    /// carry the offending input, and the loop over `iter()` keeps the
-    /// vocabulary in the enum definition only.
+    /// for the same reason as [`FrequencyUnit::from_str`]: the error carries
+    /// the offending input and `iter()` keeps the vocabulary in the enum only.
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         WavelengthUnit::iter()
             .find(|u| u.as_ref().eq_ignore_ascii_case(s))
@@ -187,11 +178,10 @@ impl FromStr for WavelengthUnit {
 
 /// A wavelength unit: SI prefix + metre.
 ///
-/// Mirrors [`FrequencyUnit`] exactly (same generation shape, same helper
-/// set). The variant name IS the canonical spelling; this enum is the only
-/// place a wavelength unit name appears. Scoped to the wavelength API and
-/// deliberately NOT named `LengthUnit` — in RF contexts "length" means
-/// transmission-line length, a different quantity.
+/// Mirrors [`FrequencyUnit`] exactly (same generation shape, same helper set);
+/// the variant name IS the canonical spelling and this enum is the only place
+/// a wavelength unit name appears. Deliberately NOT named `LengthUnit`: in RF
+/// contexts "length" means transmission-line length, a different quantity.
 #[allow(non_camel_case_types)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, AsRefStr, EnumIter)]
 pub enum WavelengthUnit {
@@ -206,14 +196,12 @@ pub enum WavelengthUnit {
 impl WavelengthUnit {
     /// Multiply a value expressed in this unit to obtain metres.
     ///
-    /// The multiplier of an SI prefix is exactly 10^−n by definition (centi
-    /// 10^-2 … nano 10^-9); the decimal literals here are the nearest f64
-    /// and every comparison in the suite uses the same literal, so the
-    /// contract is bit-exact. Internal helper: NOT
-    /// exposed to py/ts — bindings read variant names from this enum only.
-    ///
-    /// The `match` is exhaustive on purpose: adding a variant without a
-    /// multiplier fails to compile.
+    /// An SI prefix's multiplier is exactly 10^−n by definition (centi 10^-2 …
+    /// nano 10^-9); the decimal literals here are the nearest f64 and every
+    /// comparison in the suite uses the same literal, so the contract is
+    /// bit-exact. Internal helper: NOT exposed to py/ts — bindings read variant
+    /// names from this enum only. The `match` is exhaustive on purpose: a
+    /// variant added without its multiplier fails to compile.
     pub const fn multiplier(self) -> f64 {
         match self {
             WavelengthUnit::m => 1e0,
@@ -234,11 +222,10 @@ impl WavelengthUnit {
 
 /// List every unit in canonical spelling, definition order.
 ///
-/// One-line passthrough of [`FrequencyUnit::iter`] mapped through `as_ref` —
-/// contains zero vocabulary of its own, so it can never drift from the enum.
-/// This is the only self-discovery channel for bindings to enumerate units.
-/// (`String` rather than `&'static str`: strum's generated `as_ref` borrows
-/// `&self`, so owned strings are the cheapest honest signature.)
+/// A one-line passthrough of [`FrequencyUnit::iter`] through `as_ref`: zero
+/// vocabulary of its own, so it can never drift from the enum, and the only
+/// self-discovery channel for bindings to enumerate units. (`String` rather
+/// than `&'static str`: strum's `as_ref` borrows `&self`.)
 pub fn frequency_units() -> Vec<String> {
     FrequencyUnit::iter()
         .map(|u| u.as_ref().to_owned())
@@ -248,19 +235,16 @@ pub fn frequency_units() -> Vec<String> {
 // Live `Frequency` count — a test witness, not memory management. The real
 // reclamation is `Drop` (RAII); this counter only proves `Drop` actually ran
 // (a Map entry vanishing does not prove the Rust destructor fired). Always
-// compiled: `Frequency` is a large object (a whole sweep's `Vec<f64>`) built
-// and dropped once, so one atomic increment/decrement is negligible next to
-// that allocation.
-// u32 (not usize): the JS bindings map usize to bigint but wasm maps it to
-// number; u32 is exact in f64 so every binding exposes a plain number
+// compiled: one atomic increment/decrement is negligible next to building and
+// dropping a whole sweep's `Vec<f64>`.
+// u32 (not usize): JS maps usize to bigint but wasm maps it to number; u32 is
+// exact in f64, so every binding exposes a plain number
 // (cross-end type parity).
 static LIVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// How many [`Frequency`] instances are currently alive. Test-only witness:
-/// the memory-lifecycle suite polls this to confirm Rust `Drop` ran.
-///
-/// Read-only diagnostic probe: holds no data, no side effects. Always
-/// compiled (see [`LIVE`]).
+/// the memory-lifecycle suite polls this to confirm Rust `Drop` ran. Read-only
+/// probe: no data, no side effects. Always compiled (see [`LIVE`]).
 pub fn live_count() -> u32 {
     LIVE.load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -268,20 +252,19 @@ pub fn live_count() -> u32 {
 /// A frequency sweep: the in-memory data model's frequency axis.
 ///
 /// The core owns the sweep's `Vec<f64>` and reclaims it through `Drop`
-/// (RAII). The class is exported from all three package entries (Python,
-/// node, browser + TS shell) with its functional surface
+/// (RAII). All three package entries (Python, node, browser + TS shell) export
+/// the class with its functional surface
 /// (`f`/`f_scaled`/`w`/`wavelength`/`unit`/`copy`/`Display`) complete.
 ///
 /// # Memory contract
 ///
 /// - Construction ([`Frequency::from_f`]) owns a `Vec<f64>` (Hz storage) and
 ///   bumps [`LIVE`].
-/// - [`Drop`] is the ONLY reclamation path (RAII): when the last owner drops
-///   the value, the `Vec` frees and [`LIVE`] decrements. There is zero manual
-///   memory-management code.
-/// - In wasm, `Drop` returns bytes to the allocator's free list; the linear
-///   memory high-water mark does NOT shrink. That is why reclamation is
-///   observed through [`live_count`], not by watching memory size.
+/// - [`Drop`] is the ONLY reclamation path (RAII): the last owner dropping
+///   frees the `Vec` and decrements [`LIVE`]; zero manual memory code.
+/// - In wasm `Drop` returns bytes to the allocator's free list and the linear
+///   memory high-water mark does NOT shrink, so reclamation is observed through
+///   [`live_count`], not by watching memory size.
 // The Rust type is plain (no binding attributes): the class wrappers live
 // in the glue crates, where each binding's macro decorates the impl its own
 // way — the macros cannot share one attribute-annotated impl.
@@ -300,18 +283,18 @@ pub struct Frequency {
 impl Frequency {
     /// Build a sweep from frequency points expressed in `unit`.
     ///
-    /// The input values are in `unit`; they are multiplied by
+    /// The input values are in `unit`; each is multiplied by
     /// [`FrequencyUnit::multiplier`] and stored as f64 hertz (the master axis
-    /// is always Hz). `unit` is kept as display
-    /// metadata (read by [`Frequency::f_scaled`]). Takes ownership of the
-    /// vector; bumps [`LIVE`] (witness only).
+    /// is always Hz), while `unit` stays display metadata read by
+    /// [`Frequency::f_scaled`]. Takes ownership of the vector; bumps [`LIVE`]
+    /// (witness only).
     ///
-    /// This is the ONLY frequency constructor (scikit-rf shape: one
-    /// constructor whose `unit` describes the input). Points already in
-    /// hertz pass `FrequencyUnit::Hz` — its multiplier is exactly 1e0, so
-    /// the axis is stored bit-verbatim (the browser `copy` factory relies
-    /// on this). Changing the display unit afterwards is [`Frequency::
-    /// set_unit`], which never touches the master axis.
+    /// The ONLY frequency constructor (scikit-rf shape: one constructor whose
+    /// `unit` describes the input). Points already in hertz pass
+    /// `FrequencyUnit::Hz`, whose multiplier is exactly 1e0, so the axis is
+    /// stored bit-verbatim (the browser `copy` factory relies on this).
+    /// Changing the display unit afterwards is [`Frequency::set_unit`], which
+    /// never touches the master axis.
     pub fn from_f(f_in_unit: Vec<f64>, unit: FrequencyUnit) -> Self {
         let m = unit.multiplier();
         LIVE.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
@@ -445,16 +428,13 @@ impl Frequency {
     }
 
     /// Drop the sweep and decrement the witness exactly once. Idempotent: a
-    /// later RAII `Drop` (or a second call) is a no-op for the witness.
-    ///
-    /// This inherent method is the single cleanup implementation: the manual
-    /// `drop()` escape hatch and RAII [`Drop`] both call it, so the witness
-    /// never double-decrements. Inherent methods resolve before trait
-    /// methods, so `self.drop()` inside `Drop::drop` lands here (no
-    /// recursion).
-    // The cross-end naming contract mandates this exact
-    // name on every platform; clippy's trait-suggestion cannot be honored
-    // without renaming the unified verb.
+    /// later RAII `Drop` (or a second call) is a no-op for the witness. This
+    /// inherent method is the single cleanup implementation — the manual `drop()`
+    /// escape hatch and RAII [`Drop`] both call it, so the witness never
+    /// double-decrements; inherent methods resolve before trait methods, so
+    /// `self.drop()` inside `Drop::drop` lands here (no recursion).
+    // The cross-end naming contract mandates this exact name on every platform;
+    // clippy's trait-suggestion cannot be honored without renaming the verb.
     #[allow(clippy::should_implement_trait)]
     pub fn drop(&mut self) {
         if !self.dropped {

@@ -18,7 +18,6 @@ single subproject lives in that subproject's own `scripts/`.
 
 The `check_*.py` gates are not run individually — they are wired into the
 aggregate commands defined in [`package.json`](../package.json):
-`pnpm check:env` (the interpreter pyo3 resolves has a linkable libpython),
 `pnpm check:md` (markdown links/anchors + code-span detection),
 `pnpm check:meta` (CI completeness, license, vocab, comment hygiene, proposal
 sections, version consistency, Python hygiene), `pnpm check:tasks` (task-list

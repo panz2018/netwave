@@ -328,7 +328,8 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
 
 ## 机器化判定
 
-- LL-124：`pnpm test:rs`（载体 `pooled_write_reports_a_failing_sink_without_deadlocking`，旧通道形状下必卡死；识别通道建立位置的静态检查未落，残留面见该条保留判定）
+- LL-124：`pnpm test:rs`（载体 `pooled_write_reports_a_failing_sink_without_deadlocking`，旧通道形状下必卡死；识别通道建立位
+- LL-014：`pnpm test:rs`（载体 `core/scripts/test.sh` 看门狗的 `--features pyo3/extension-module`——按发布形状建绑定就不向宿主索要可链接 libpython）置的静态检查未落，残留面见该条保留判定）
 - `chain-failure-must-speak`：CI 链条 MUST NOT 静默退出——`VAR="$(cmd)"` 形式下
   命令零命中即赋值失败，`set -e` 在脚本自己的守卫之前中止，红格只剩"退出码 1、
   零输出"（run #274 browser windows-latest 实测：139 测试全绿仍红）。取值命令
@@ -339,21 +340,23 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
   "exit 101" 无位置无原因（本轮实测：浏览器链在闸门序列里退 101，原样复现 4 次
   全绿，30 分钟定不了根因）。非零退出 MUST 打印命令原文与该命令输出尾部，成功
   MUST 保持静默；判定口径（非零即未完成）不变。
-- `pyo3-env-entry-guard`：环境事实的取值来源 MUST 是仓库自己算出来的，MUST NOT 是编辑器
-  配置——裸 shell 下 pyo3 自选 PATH 上的解释器，发行版把可链接的 libpython 切进了 dev 包，
-  `cargo build --workspace --all-targets` 遂死在 `cannot find -lpythonX.Y`（本轮 pre-commit
-  钩子实测：`check:rs` 的 clippy 不链接故绿，红在链期）。守卫判据 MUST 按链接器口径评
-  （`LDLIBRARY`/`LIBRARY` 是否落在 `LIBDIR`），MUST NOT 按"某个环境变量是否设置"评：CI 不
-  设三件套也照样绿，硬要求设变量即假红；只在 linux 评（macOS 走 framework、Windows 走
-  python.lib）。**归属 = 仓库根命令面，包入口不承载仓库环境策略**：node 只编 napi、
-  browser 只编 wasm32，都不链接 libpython；python 包自己的入口跑在 `uv run` 下自带 venv，
-  永远不会因此红。故程序落 `scripts/check_pyo3_env.py`（workspace-level tools），命令面落根
-  package.json 的 `check:env`：置于 `pnpm check` 首位（pre-commit 钩子几秒内说话），并前置在
-  `pnpm test:rs`——该链的全仓构建看门狗才链接 libpython，守卫挂根命令而非包脚本（已定裁决
-  `看门狗留守` 不动 `core/scripts/test.sh`）；`pnpm test` 不重复挂，其首位即 `test:rs`。
-  `test:rs` 里守卫写 `python3 scripts/check_pyo3_env.py` 而非 `pnpm check:env`：CI rust job
-  没有 pnpm/Node env，而 `check_ci` 要求根 `test:*` 的命令值在 ci.yml 逐字出现——写 pnpm 要么
-  CI 假红，要么为一条 40ms 检查给 rust job 装 Node；`python3` 本就是该链四个 OS 格都在调的。
-  CI lint job 亦因此覆盖：runner 镜像装了 `python3-dev`，`libpython3.12.so` 在 `LIBDIR`，实测口径为绿）。
-  `.vscode/settings.json` 的三件套注入写死机器专属路径，删除；export 行落
-  `python/README.md`，路径一律由 sysconfig 现算。
+- `pyo3-link-shape`：全仓构建 MUST 按**发布的链接形状**建绑定——maturin 产出的
+  `python/netwave/_netwave.abi3.so` 不链 libpython，只有 pyo3 默认 auto 形状才链
+  `-lpythonX.Y`，于是 `cargo build --workspace --all-targets` 凭空要求"某个解释器有可链接的
+  libpython"。本轮实测：CI 因 runner 镜像自带 `python3-dev` 一直绿，红只发生在缺 dev 包的
+  机器上——所以"三件套 export + 环境守卫"是把本机特征当项目前提，那版守卫整套删除。看门狗
+  遂带 `--features pyo3/extension-module`（实测裸 shell 零 export 全仓绿、五个 crate 全编到、
+  产物不链 libpython），`core/scripts/test.sh` 位置不动（已定裁决 `看门狗留守` 仍成立）。
+  两条已实测否决的路：`.cargo/config.toml` 设 `VIRTUAL_ENV`——venv 缺失时 pyo3 只拼路径不
+  回退（`impl_.rs:2600-2612`），CI rust job 无 venv 必红；把 extension-module 设为默认
+  feature——`stub_gen` 这个 bin 立刻链不上（undefined reference to PyDict_SetItem）。
+  `.vscode/settings.json` 的三件套注入写死机器专属路径，删除；`python/README.md`
+  只留 `uv sync` 一句 setup，不再要求任何 export。
+- `ma-pin-host-libm`：MA/DB 的解析值是**算出来的**——core 走
+  `num_complex::Complex64::from_polar`，其实现是 `r*theta.cos()`/`r*theta.sin()`
+  （`num-complex-0.4.6/src/lib.rs:234`），落到宿主 libm。本轮实测：glibc 与 wasm（纯
+  Rust libm）此处逐 bit 一致，Windows CRT 的 `cos`/`sin` 给另一侧末位、差 1 ULP，于是
+  `rust (windows-x64)` 连红五轮（CI run 52889672072）。裁决：pin 表分两档——精确常量
+  仍逐 bit `{:?}` 钉死（LL-042），经 libm 的行移入 `pins::LIBM_SHAPES` 按 15 位有效
+  数字（`{:.14e}`）评：吸收宿主 libm 的 1 ULP，真改公式（0.495）仍红。否决"加 `libm`
+  依赖强制四端逐 bit 一致"：为一家 CRT 引新依赖，且会让本机值也可能挪位。

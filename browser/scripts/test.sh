@@ -179,10 +179,18 @@ if [ -z "$COV_LL" ]; then
   echo "(expected browser/src/{lib,resources,frequency_glue,touchstone_glue}.rs source mappings in .ll)" >&2
   exit 1
 fi
+# Same one-or-more separator class and the same `|| true` as the lookup above
+# (LL-096): the roots scan is a second match over the same .ll bytes, so one
+# single-separator class here still matches zero files on Windows, and under
+# `set -euo pipefail` that aborts the script at this line.
 roots="$(printf '%s\n' "$COV_LL" | while IFS= read -r ll; do
-  grep -m1 -oE 'filename: "browser[\\/]src[^"]*", directory: "[^"]*"' "$ll" \
-    | sed -E 's/.*directory: "//; s/"$//'
+  grep -m1 -oE 'filename: "browser[\\/]+src[^"]*", directory: "[^"]*"' "$ll" \
+    | sed -E 's/.*directory: "//; s/"$//' || true
 done | sort -u)"
+if [ -z "$roots" ]; then
+  echo "no instrumented .ll carried a browser/src filename+directory mapping — the stale-root guard would be blind" >&2
+  exit 1
+fi
 if [ "$(printf '%s\n' "$roots" | grep -c .)" -gt 1 ]; then
   echo "instrumented .ll map browser/src from more than one checkout root — this round would be graded against a stale cache:" >&2
   echo "$roots" | sed 's/^/  /' >&2

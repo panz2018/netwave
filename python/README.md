@@ -8,19 +8,15 @@ The public API and encoding contracts live in the code itself.
 
 ## Commands
 
-Run from this directory. Any shell that builds the Rust workspace needs pyo3
-pointed at this project's uv interpreter: with nothing exported, pyo3 resolves a
-distro `python3` instead, and the link step of a Rust test binary dies with
-`cannot find -lpythonX.Y` because that interpreter ships no linkable libpython.
-`pnpm check:env` grades the same condition — first in `pnpm check`, and ahead of
-`pnpm test:rs`, the entry whose chain builds every crate's targets — and prints
-these exports when the shell is missing them.
+Run from this directory. `uv sync` is the whole setup: every entry here runs its
+Python tooling under `uv run`, and the Rust side builds the binding in the shape
+it ships in — maturin's extension module links no libpython, so no shell has to
+export `PYO3_PYTHON` or `LD_LIBRARY_PATH`. A hand-typed whole-workspace build
+keeps that shape too:
+`cargo build --workspace --all-targets --features pyo3/extension-module`.
 
 ```bash
 uv sync                           # create/refresh .venv from uv.lock
-export VIRTUAL_ENV="$PWD/.venv"
-export PYO3_PYTHON="$VIRTUAL_ENV/bin/python"
-export LD_LIBRARY_PATH="$("$PYO3_PYTHON" -c "import sysconfig as s;print(s.get_config_var('LIBDIR'))")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 
 uv run maturin develop            # build the extension into .venv
 cargo fmt --check                 # format check of this crate's Rust (what CI runs)

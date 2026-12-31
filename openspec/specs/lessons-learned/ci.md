@@ -250,24 +250,19 @@
   平台特有形态（路径分隔符、换行、ABI）不得假设跨端一致，本地模拟
   声明"每格已验"时须注明哪些面只有 CI 真跑才能覆盖
 - 复发（2026-11-22，三轮才中）：`browser/scripts/test.sh` 定位插桩 `.ll` 的 grep -rlE
-  匹配不到 Windows → llc 循环零次 → 无 `.o` → llvm-cov no such file；
-  ubuntu（正斜杠）过、windows 挂，单 OS 复现不了。**前两轮归因都错**：
-  第一轮补 `[\\/]`（误判为分隔符），第二轮去前导引号锚（误判为绝对路径
-  击穿锚）——都没击中。真因（本地实证 `.ll` 字节）：Windows 的 LLVM IR
-  字符串字面量把反斜杠**转义成双反斜杠**，文件真实字节是 core\\src\\...
-  （两个 `\`），单分隔符类 `[\\/]` 吃掉一个后期望 src 却见又一个 `\` →
-  匹配失败；Linux 写单正斜杠 core/src/...（无需转义）故一直匹配。第三轮
-  改 `[\\/]+`（一个或多个分隔符，不猜具体形态）才通。未遵守原因：三轮都
-  没先拿到 Windows `.ll` 的真实字节就改 grep（push-and-pray，违 LL-004），
-  前两版"修复"是猜出来的
+  匹配不到 Windows → llc 循环零次 → 无 `.o` → llvm-cov no such file；ubuntu
+  过、windows 挂。**前两轮归因都错**（补 `[\\/]`、去前导引号锚），真因是本地实证
+  到的 `.ll` 字节：Windows 的 LLVM IR 字符串字面量把 `\` 转义成 `\\`（core\\src\\...
+  两个 `\`），单分隔符类吃掉一个后期望 src 却见又一个 `\`；Linux 单正斜杠无需转义
+  故一直匹配，第三轮改 `[\\/]+` 才通。未遵守原因：三轮都没先取 Windows `.ll`
+  的真实字节就改 grep（push-and-pray，违 LL-004）
 - 规则补：跨平台路径 regex MUST 用 `[\\/]+`（一个或多个分隔符）而非
   `[\\/]`——LLVM/调试信息在 Windows 把 `\` 转义成 `\\`，单分隔符类静默
   匹配零文件；且 grep 定位关键产物后 MUST 加空值守卫（匹配零即显式报错
   点名，不留 llvm-cov "no such file" 这类看不懂的下游错，LL-093）
-- 复发检测：review 时 grep ci.yml/spec **与 scripts/**（含 test_*.sh）中
-  路径 regex/glob 是否用单分隔符 `[\\/]`（应 `[\\/]+`）、是否含裸 `/xxx/`
-  或前导引号锚；grep 定位关键产物后是否有空值守卫；离群格先取该 OS 上
-  被匹配文件的真实字节再改，禁 push-and-pray
+- 复发检测：review 时 grep ci.yml/spec **与 scripts/**（含 test_*.sh）中路径 regex/glob
+  是否用单分隔符 `[\\/]`（应 `[\\/]+`）、含裸 `/xxx/` 或前导引号锚，grep 定位关键产物
+  后是否有空值守卫；离群格先取该 OS 上被匹配文件的真实字节再改，禁 push-and-pray
 - 复发（2026-11-22，CI run 45083995278）：同脚本 `llvm-cov export` 的
   `--ignore-filename-regex='\.cargo/registry'` 含裸 `/`，Windows 报
   `C:\Users\runneradmin\.cargo\registry\...`（反斜杠）匹配零 → 37 行
@@ -275,6 +270,9 @@
   过、windows 挂，单 OS 复现不了）。未遵守原因：上一轮只修了同脚本 `.ll`
   定位 grep 的分隔符，漏扫 llvm-cov 的 ignore regex——复发检测列的
   「scripts/** 含裸 /xxx/」本应扫到它。改 `\.cargo[\\/]+registry`
+- 复发（2026-12-31，CI run 52889672072）：同脚本取 checkout root 的第二处 `.ll` 匹配仍写
+  `[\\/]` → Windows 零匹配，`set -euo pipefail` 下当场中止脚本，browser(windows) 连红
+  五轮。未遵守原因：只补当前失败的那条 grep，没按规则补把同文件每一处匹配改全
 
 ### LL-100 宏属性行计数不并回——行级豁免落 gate 模式驱动
 

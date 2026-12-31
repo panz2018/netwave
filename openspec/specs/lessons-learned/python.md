@@ -2,12 +2,11 @@
 
 ## Entries
 
-### LL-014 pyo3 链接三件套
+### LL-014 全仓构建按发布形状建绑定（pyo3 extension-module）
 
-- 犯过：裸 shell 构建时 pyo3 自选的解释器没有可链接的 libpython
-- 规则：`VIRTUAL_ENV`/`PYO3_PYTHON`/`LD_LIBRARY_PATH` 指向 uv 管理的解释器，export 行见 `python/README.md`
-- 复发检测：已门禁化——根 `pnpm check:env`（`check` 首位、`test:rs` 前置）评链接期可链接性
-- 保留判定：只评 linux 的链接期，运行期 loader 与非 linux 平台仍靠脚本自陈与 review
+- 犯过：裸 shell 全仓构建时 pyo3 自选解释器没有可链接的 libpython，死在 cannot find -lpythonX.Y
+- 规则：全仓构建按发布形状建绑定——maturin 的 .so 本就不链 libpython，只有 pyo3 auto 形状才链，故看门狗带 `--features pyo3/extension-module`；真需要 libpython 的 stub_gen 由 `python/scripts/build.sh` 现算 LIBDIR
+- 复发检测：暂不可门禁化（形状固定在 `core/scripts/test.sh` 的构建参数里，删了 CI 仍绿——runner 镜像自带 dev 包，只有缺它的机器会红），review 核对
 
 ### LL-016 零拷贝 base-object 绑定与打包
 

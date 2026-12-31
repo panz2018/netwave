@@ -90,15 +90,12 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/install_cargo_llvm_cov.sh
-      - name: rust test entry (pyo3 link guard + core coverage + build watchdog)
+      - name: rust test entry (core coverage + build watchdog + profraw drain)
         # Command details live once in core/scripts/test.sh — the same file
         # local `pnpm test:rs` calls (llvm-cov -p netwave, coverage_gate floor
-        # 100, build watchdog, pre/post stray-profraw drain) — preceded by the
-        # link guard, because that watchdog links libpython for the python
-        # crate's test targets. Spelled out as `python3` (not `pnpm check:env`)
-        # because this job has no pnpm/Node env; `python3` is already what the
-        # chain itself calls on every cell, windows included.
-        run: python3 scripts/check_pyo3_env.py && bash core/scripts/test.sh
+        # 100, build watchdog, pre/post stray-profraw drain). No pnpm/Node
+        # env here: the script only needs cargo + python3.
+        run: bash core/scripts/test.sh
       - name: upload core coverage report
         uses: actions/upload-artifact@v7
         with:

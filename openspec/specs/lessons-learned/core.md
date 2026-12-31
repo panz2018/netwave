@@ -33,6 +33,9 @@
   `core_tol` 相对容差，把逐 bit 精确断言放松成 1e-12
 - 规则：`core_tol` 只约束**计算后数值**的跨平台相对容差；精确常量
   （词头倍率、整数形状等）跨端对拍 MUST 逐 bit `==`，MUST NOT 引用容差
+- 补充：超越函数结果（MA/DB 解析经 `Complex64::from_polar` 的 `sin`/`cos`/`powf`）是
+  计算值，宿主 libm 末位不同（实测 Windows CRT 与 glibc/wasm 差 1 ULP），pin 表按
+  15 位有效数字评（`pins::LIBM_SHAPES`），MUST NOT 逐 bit 钉死
 - 复发检测：review Spec 轴检查数值断言——引用容差者必为计算结果；
   常量表测试断言中不得出现 `core_tol`
 

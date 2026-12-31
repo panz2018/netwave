@@ -11,7 +11,7 @@ use netwave::touchstone::{
 type Summary = Result<Touchstone, netwave::touchstone::TouchstoneError>;
 
 mod pins;
-use pins::{SHAPES, summary};
+use pins::{TABLES, summary};
 
 /// What the browser shell does with a plan: fill each segment on its own bytes,
 /// parts back in file order, bad-token offsets globalizing by segment start.
@@ -39,45 +39,49 @@ fn pooled(doc: &[u8], encoding: Option<Encoding>, path: &str, workers: usize) ->
 #[test]
 fn every_shape_pools_to_the_same_answer_as_one_worker() {
     let mut planned = 0usize;
-    for (shape, path, doc, encoding, expected) in SHAPES {
-        let got = pooled(doc, *encoding, path, 4);
-        assert_eq!(
-            summary(got),
-            *expected,
-            "shape {shape:?} pooled over 4 workers"
-        );
-        if Touchstone::parse_plan(doc, None, Some(path), *encoding, 4, 0).is_some() {
-            planned += 1;
-        }
-        let inline = Touchstone::from_bytes(doc, None, Some(path), *encoding);
-        let got = pooled(doc, *encoding, path, 4);
-        if let (Ok(model), Ok(pooled_model)) = (&inline, &got) {
+    let mut rows = 0usize;
+    for (shapes, grade) in TABLES {
+        for (shape, path, doc, encoding, expected) in *shapes {
+            rows += 1;
+            let got = pooled(doc, *encoding, path, 4);
             assert_eq!(
-                model.comments(),
-                pooled_model.comments(),
-                "shape {shape:?} keeps its comments through a split"
+                grade(got),
+                *expected,
+                "shape {shape:?} pooled over 4 workers"
             );
-            assert_eq!(
-                format!(
-                    "{:?}",
-                    model.to_bytes(TouchstoneParameter::S, TouchstoneFormat::RI, None)
-                ),
-                format!(
-                    "{:?}",
-                    pooled_model.to_bytes(TouchstoneParameter::S, TouchstoneFormat::RI, None)
-                ),
-                "shape {shape:?} renders the same bytes"
-            );
+            if Touchstone::parse_plan(doc, None, Some(path), *encoding, 4, 0).is_some() {
+                planned += 1;
+            }
+            let inline = Touchstone::from_bytes(doc, None, Some(path), *encoding);
+            let got = pooled(doc, *encoding, path, 4);
+            if let (Ok(model), Ok(pooled_model)) = (&inline, &got) {
+                assert_eq!(
+                    model.comments(),
+                    pooled_model.comments(),
+                    "shape {shape:?} keeps its comments through a split"
+                );
+                assert_eq!(
+                    format!(
+                        "{:?}",
+                        model.to_bytes(TouchstoneParameter::S, TouchstoneFormat::RI, None)
+                    ),
+                    format!(
+                        "{:?}",
+                        pooled_model.to_bytes(TouchstoneParameter::S, TouchstoneFormat::RI, None)
+                    ),
+                    "shape {shape:?} renders the same bytes"
+                );
+            }
         }
     }
-    // The table must actually exercise both branches: enough shapes plan, and the
-    // ones that decline (ragged lines, no option line, unresolved geometry) still
-    // land the pinned answer inline from the same call site.
+    // The tables must exercise both branches: enough shapes plan, and the ones
+    // that decline (ragged lines, no option line, unresolved geometry) still land
+    // the pinned answer inline from the same call site.
     assert!(
         planned >= 20,
         "only {planned} shapes took the pooled branch"
     );
-    assert!(planned < SHAPES.len(), "nothing declined the plan");
+    assert!(planned < rows, "nothing declined the plan");
 }
 
 #[test]

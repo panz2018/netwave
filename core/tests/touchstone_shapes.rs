@@ -9,18 +9,24 @@
 use netwave::touchstone::{Touchstone, TouchstoneEncoding as Encoding, TouchstoneStreamParser};
 
 mod pins;
-use pins::{SHAPES, summary};
+use pins::{Grade, TABLES};
 
-fn whole(doc: &[u8], encoding: Option<Encoding>, path: &str) -> String {
-    summary(Touchstone::from_bytes(doc, None, Some(path), encoding))
+fn whole(doc: &[u8], encoding: Option<Encoding>, path: &str, grade: Grade) -> String {
+    grade(Touchstone::from_bytes(doc, None, Some(path), encoding))
 }
 
-fn streamed(doc: &[u8], encoding: Option<Encoding>, path: &str, chunk: usize) -> String {
+fn streamed(
+    doc: &[u8],
+    encoding: Option<Encoding>,
+    path: &str,
+    chunk: usize,
+    grade: Grade,
+) -> String {
     let mut parser = TouchstoneStreamParser::for_stream(None, Some(path), encoding, None);
     for piece in doc.chunks(chunk) {
         parser.feed(piece);
     }
-    summary(parser.finish())
+    grade(parser.finish())
 }
 
 /// How a document reaches the parser after the whole buffer: the same bytes fed
@@ -38,18 +44,20 @@ const FEEDS: &[(&str, usize)] = &[
 
 #[test]
 fn every_shape_holds_whole_and_streamed() {
-    for (what, path, bytes, encoding, expected) in SHAPES {
-        assert_eq!(
-            whole(bytes, *encoding, path),
-            *expected,
-            "whole-buffer: {what}"
-        );
-        for (feed, chunk) in FEEDS {
+    for (shapes, grade) in TABLES {
+        for (what, path, bytes, encoding, expected) in *shapes {
             assert_eq!(
-                streamed(bytes, *encoding, path, *chunk),
+                whole(bytes, *encoding, path, *grade),
                 *expected,
-                "{feed}: {what}"
+                "whole-buffer: {what}"
             );
+            for (feed, chunk) in FEEDS {
+                assert_eq!(
+                    streamed(bytes, *encoding, path, *chunk, *grade),
+                    *expected,
+                    "{feed}: {what}"
+                );
+            }
         }
     }
 }

@@ -1,17 +1,65 @@
-//! The shared pin table for the parse paths: every document shape the
-//! parser must keep, with the exact result (values or error variant and payload)
-//! as `f64` debug text, so a one-ULP move fails. The whole-buffer, chunk-fed and
-//! pooled drivers all grade against this one table.
+//! The shared pin tables for the parse paths: every document shape the parser
+//! must keep, with the result (values or error variant and payload) as `f64`
+//! debug text, so a one-ULP move fails. The whole-buffer, chunk-fed and pooled
+//! drivers all grade against [`TABLES`].
 use netwave::touchstone::{Touchstone, TouchstoneEncoding as Encoding};
 
-pub fn summary(result: Result<Touchstone, netwave::touchstone::TouchstoneError>) -> String {
+/// What every parse path answers for a shape: a model or the one error due.
+pub type Summary = Result<Touchstone, netwave::touchstone::TouchstoneError>;
+
+/// Renders a parse result into pin text.
+pub type Grade = fn(Summary) -> String;
+
+/// Pin text as `f64` debug output: a one-ULP move fails.
+pub fn summary(result: Summary) -> String {
+    render(result, false)
+}
+
+/// Pin text with every value at 15 significant digits (see [`LIBM_SHAPES`]).
+pub fn summary_15(result: Summary) -> String {
+    render(result, true)
+}
+
+/// MA and DB values are computed through the host libm (`cos`/`sin`/`powf` in
+/// `Complex64::from_polar`) and the Windows CRT rounds 1 ULP away from glibc and
+/// wasm (measured), so these rows grade 15 significant digits: a real change of
+/// the conversion moves far more digits.
+pub const LIBM_SHAPES: &[Shape] = &[(
+    "MA format, two blocks on one line",
+    "dut.s1p",
+    b"# GHZ S MA R 50\n1.0 0.5 90 2.0 0.7 45\n",
+    None,
+    "OK n=2 f=[1.00000000000000e9, 2.00000000000000e9] s=[3.06161699786838e-17, 5.00000000000000e-1, 4.94974746830583e-1, 4.94974746830583e-1]",
+)];
+
+/// Every pin table with the grader its values need.
+pub const TABLES: &[(&[Shape], Grade)] = &[(SHAPES, summary), (LIBM_SHAPES, summary_15)];
+
+fn render(result: Summary, digits: bool) -> String {
     match result {
-        Ok(model) => format!(
-            "OK n={} f={:?} s={:?}",
-            model.npoints().unwrap_or(u32::MAX),
-            model.f(),
-            model.s()
-        ),
+        Ok(model) => {
+            // `{:?}` of a slice is already `[a, b]`, so both forms match shape.
+            let list = |values: &[f64]| {
+                if digits {
+                    format!(
+                        "[{}]",
+                        values
+                            .iter()
+                            .map(|v| format!("{v:.14e}"))
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    )
+                } else {
+                    format!("{values:?}")
+                }
+            };
+            format!(
+                "OK n={} f={} s={}",
+                model.npoints().unwrap_or(u32::MAX),
+                list(model.f().as_slice()),
+                list(model.s())
+            )
+        }
         Err(err) => format!("ERR {err:?}"),
     }
 }
@@ -142,13 +190,6 @@ pub const SHAPES: &[Shape] = &[
         b"# GHZ S RI R 50\n",
         None,
         "OK n=0 f=[] s=[]",
-    ),
-    (
-        "MA format, two blocks on one line",
-        "dut.s1p",
-        b"# GHZ S MA R 50\n1.0 0.5 90 2.0 0.7 45\n",
-        None,
-        "OK n=2 f=[1000000000.0, 2000000000.0] s=[3.061616997868383e-17, 0.5, 0.4949747468305833, 0.4949747468305832]",
     ),
     (
         "DB format, block split across lines",

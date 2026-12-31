@@ -12,7 +12,7 @@ scope 分片。条目格式四要素：编号 / scope / 犯过证据 / 规则+�
 | LL-006 | docs       | 脚本输出写绝对路径                                                                                            |
 | LL-011 | ci         | Windows `GITHUB_PATH` 用原生路径且安装/使用分 step                                                            |
 | LL-013 | ci         | release API 查询带 `GITHUB_TOKEN`；`env:` 含表达式用 block                                                    |
-| LL-014 | python     | pyo3 venv 三件套 `VIRTUAL_ENV`/`PYO3_PYTHON`/`LD_LIBRARY_PATH`                                                |
+| LL-014 | python     | 全仓构建按发布形状建绑定（pyo3 extension-module），不链 libpython                                             |
 | LL-015 | core       | 交错复数布局与终态借用细节                                                                                    |
 | LL-016 | python     | 零拷贝 base-object 绑定与打包细节                                                                             |
 | LL-017 | typescript | napi/wasm 绑定实现细节与坑                                                                                    |

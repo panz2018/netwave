@@ -30,7 +30,12 @@ mkdir -p coverage
 # package, so no separate cargo test step is needed for the feature).
 cargo llvm-cov -p netwave --features native-http --codecov --output-path coverage/coverage-core.json
 python3 scripts/coverage_gate.py coverage/coverage-core.json 100
-cargo build --workspace --all-targets
+# The binding is linked the way it ships: maturin builds an extension module
+# (python/netwave/_netwave.abi3.so links no libpython), while pyo3's default
+# auto mode would link a libpython that nothing here ever loads into, making
+# the whole-workspace build demand one from whichever interpreter it happens
+# to resolve.
+cargo build --workspace --all-targets --features pyo3/extension-module
 
 # Post-run: drain first so its "broken chain this round" detection is never
 # pushed to the end by a later-appended command; the stray scan (SKIP_DIRS
