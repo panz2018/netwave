@@ -12,7 +12,6 @@
 
 核心数据的内存布局 MUST 与 scikit-rf `Network.s` 逐字节相同，对 skrf/numpy
 的零拷贝即同一块内存的 reinterpret；绑定层 MUST NOT 逐元素搬运复数对象。
-布局的具体形状与字节序以 core 实现为唯一真相源，本 spec 不重述。
 
 #### Scenario: 布局逐字节一致
 
@@ -48,8 +47,7 @@ Touchstone 解析）MUST 先有一条会失败的测试（red），看到 red �
 跨端阅卷的数值容差 MUST 只在 `oracle/manifest.json` 定义，阅卷源码 MUST NOT
 出现字面量容差。core 内部 unit/property 测试容差为测试自述常量（`const`），
 与 oracle 零依赖——容差集中治理的边界是跨端阅卷层，不含 core 自校验层。
-放宽任何容差 MUST 在 manifest 注明原因。容差的具体分层与量级以
-`oracle/manifest.json` 为唯一真相源，本 spec 不重述。
+放宽任何容差 MUST 在 manifest 注明原因。
 
 #### Scenario: 测试代码无字面量容差
 
@@ -125,9 +123,7 @@ unit 层零豁免。唯一例外为结构性不可达代码，MUST 逐条显式�
 MUST NOT 整文件/整目录批量豁免。100% 是下限不是目标：数值正确性由
 golden/property/cross-binding 三层负责。覆盖率 MUST 按 crate/包归属各自度量，
 MUST NOT 用 `llvm-cov report` 默认路径做 100% 闸门，也 MUST NOT 用
-`--workspace` 把绑定 crate 的 core 副本并入 core 度量。结构性不可达代码的
-类别、各语言豁免标记语法、闸门命令与工具合并语义以覆盖率配置与账本为
-唯一真相源，本 spec 不重述。
+`--workspace` 把绑定 crate 的 core 副本并入 core 度量。
 
 #### Scenario: 未测代码即红
 
@@ -153,13 +149,14 @@ MUST NOT 用 `llvm-cov report` 默认路径做 100% 闸门，也 MUST NOT 用
 
 ### Requirement: 铁律八 常驻 worker 数据权威与单点所有权
 
-浏览器端 wasm 实例 MUST 只存在于一个常驻 worker 内：主线程 MUST NOT init wasm、
-MUST NOT 持有任何数据副本。任一时刻每份数据 MUST 只有唯一所有者（单点所有权），
-跨线程移动 MUST 经显式 transfer，MUST NOT 存在隐式复制路径。worker MUST 常驻
-至页面关闭，不做按需起停，且为**模块级单例**：同一页面内无论 import 多少次
-库入口、创建多少库实例（句柄）， MUST 共用同一 worker。数值容差不因本铁律
-改变，仍引用 manifest `core_tol`（铁律三）。transfer 零拷贝机制与跨 realm
-内存生命周期的实现契约以代码与测试为唯一真相源，本 spec 不重述。
+浏览器端 wasm 实例 MUST 只存在于 worker 内：主线程 MUST NOT init wasm、
+MUST NOT 持有数据副本。常驻**主 worker** 至页面关闭、为**模块级单例**：
+同一页面内 import 多少次库入口、创建多少句柄都 MUST 共用它；并行解析允许
+其派生**临时解析 worker**（数量由 `navigator.hardwareConcurrency` 派生），
+任务完成即终止，各持独立 wasm 实例，只处理被 transfer 给它的字节区间与其
+产出的数值段。任一时刻每份数据 MUST 只有唯一所有者（单点所有权），跨线程
+移动 MUST 经显式 transfer，MUST NOT 存在隐式复制路径。数值容差不因本铁律改变，
+仍引用 manifest `core_tol`（铁律三）。
 
 #### Scenario: 主线程无 wasm
 
@@ -184,7 +181,8 @@ MUST NOT 持有任何数据副本。任一时刻每份数据 MUST 只有唯一�
 #### Scenario: 多实例共用单一 worker
 
 - **WHEN** 同一页面多次 import 库入口并创建多个句柄/实例后各执行一次计算
-- **THEN** 页面内存活 worker 数仍为一（模块级单例），全部计算在同一 worker 内执行
+- **THEN** 页面内存活常驻 worker 数仍为一（模块级单例；解析期临时 worker
+  任务毕即终止，不计入常驻数），全部计算在同一主 worker 内执行
 - **AND** 各句柄在同一 worker 内独立寻址，互不串扰
 
 ### Requirement: 铁律九 跨端协议钩子
@@ -193,8 +191,7 @@ MUST NOT 持有任何数据副本。任一时刻每份数据 MUST 只有唯一�
 `ClassName(摘要)`（如 `Frequency(1.0-5.0 GHz, 3 pts)`），各端 MUST 使用同一
 字符串内容。入口按语言原生协议命名，MUST NOT 自造跨语言同名方法（Python 不
 写 `toString()`，JS 不写 `__str__`）。跨端统一惯用法 `await x.toString()`
-MUST 在 node 与浏览器同时成立。逐语言入口形态、长度协议与协议保留名清单
-以各端代码为唯一真相源，本 spec 不重述。
+MUST 在 node 与浏览器同时成立。
 
 #### Scenario: print 自动触发
 
@@ -244,6 +241,10 @@ Rust/Python snake_case、语言原生协议钩子（`__str__`/`toString`/
 连实现带名字一起改（重命名），MUST NOT 保留旧名作兼容别名（无 deprecated 转发、
 无 `free() { this.drop() }` 式垫片）。
 
+**平台能力独有成员豁免**：仅某端平台能力成立的动词（如浏览器 `toWritable`——
+node/python 无 WritableStream 目的地语义）MUST NOT 为凑三端相等而在其他端加空壳；
+该成员 MUST 在闸门脚本的浏览器独有清单内显式登记，未登记的跨端缺失仍红。
+
 工具链生成物名字不受本铁律管辖（如 wasm-bindgen 为导出类自动生成的 `free()`），但生成物 MUST NOT 出现在用户可见面。
 
 #### Scenario: 别名壳即打回
@@ -261,7 +262,9 @@ Rust/Python snake_case、语言原生协议钩子（`__str__`/`toString`/
 #### Scenario: 三端动词集合相等即绿
 
 - **WHEN** CI 运行 `scripts/check_verbs.py` 提取三端公开动词集合
-- **THEN** 三端集合逐名相等（机械 camelCase 映射后比较），任一名字漂移即失败
+- **THEN** core/Python/node 三端集合逐名相等（机械 camelCase 映射后比较），
+  任一名字漂移即失败；浏览器集合 MUST 等于三端集合加上闸门脚本显式登记的
+  浏览器独有清单（清单外缺失或多余即失败）
 
 #### Scenario: 生成物不上浮公开面
 
@@ -326,8 +329,7 @@ MUST NOT 为提升覆盖率指标而在热路径增加计算、拷贝、重排�
 `#[napi(constructor)]`，浏览器壳 MUST NOT 有公开 `constructor`。
 浏览器壳内部 `private constructor(handle)` 是壳持 handle 的传输细节、非构造入口，
 不受本铁律管辖。管辖范围 = 四端用户面全部类（机制规则不点名），内部 Rust
-结构（`Registry` 等资源表）不受管辖。工厂名单以各端代码为唯一真相源，
-本 spec 不重述。
+结构（`Registry` 等资源表）不受管辖。
 
 #### Scenario: 裸构造器即打回
 
@@ -615,9 +617,8 @@ MUST NOT 复制原文/图表进本仓文档，仅 MAY 引用思想与书目信�
 在途 change 的 `proposal.md` MUST 含 `## Non-goals`、`## Prior art`、
 `## 专家增补` 三节：前两节 MUST 有实质内容，`## 专家增补` 存在性硬、内容可空
 （诚实无增补是合法出口）。已归档 change 不回溯校验——历史不改写。本规则
-MUST 门禁化：`scripts/check_proposal.py`（命令 `pnpm check:meta`）零豁免强制；
-节判定、引用形态、注水判定与归档豁免的细节以该脚本实现为唯一真相源，本 spec
-不重述。增补的语义质量（是否真是专家级发现）归 review，不属门禁。
+MUST 门禁化：`scripts/check_proposal.py`（命令 `pnpm check:meta`）零豁免强制。
+增补的语义质量（是否真是专家级发现）归 review，不属门禁。
 
 #### Scenario: 缺节或空节即红
 
@@ -641,9 +642,8 @@ MUST 门禁化：`scripts/check_proposal.py`（命令 `pnpm check:meta`）零豁
 讨论中拍板的每个决定 MUST 当场写入在途 change（`openspec/changes/<name>/`，
 不含 `archive/`）的 `proposal.md` 之 `## 已定裁决` 段（反引号关键词），且每个
 关键词 MUST 在 `tasks.md` 有含同关键词的任务载体行。本规则由
-`scripts/check_proposal.py`（命令 `pnpm check:meta`）强制：段非空、关键词-载体
-匹配、apply 中途追加复查、归档不回溯等细节以该脚本实现为唯一真相源，本 spec
-不重述。本条取代旧裁决"琐碎文档修复直接改、不新开 change"。
+`scripts/check_proposal.py`（命令 `pnpm check:meta`）强制段非空、关键词-载体匹配、
+apply 中途追加复查与归档不回溯。本条取代旧裁决"琐碎文档修复直接改、不新开 change"。
 
 #### Scenario: 决定无任务载体即红
 
