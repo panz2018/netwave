@@ -356,6 +356,8 @@ mod tests {
 
     #[test]
     fn as_any_downcasts_hosted_frequency() {
+        // Holds a live Frequency, so it shares the lock with the live_count test.
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         // `Resource::as_any` is the internal downcast the `fromData` namespace
         // arm uses to recover a hosted `Frequency` from the type-erased table
         // entry. Native-testable on the trait object directly (no wasm call).

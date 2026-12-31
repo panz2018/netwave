@@ -1,10 +1,14 @@
-/** z() conversion benchmark (SIMD acceptance evidence, real browser): the
- * per-call ms on a 4-port × 2000-point object, pinned under a ceiling so a
- * codegen regression fails loudly. */
+/** z() perf pin on the SHIPPED artifact (real browser): per-call ms on a
+ * 4-port x 2000-point object, taken as the MINIMUM of N calls — a loaded runner
+ * inflates the tail, never the minimum. The coverage chain's instrumented binary
+ * (debug, counters in every block, no simd128) measures instrumentation, so
+ * `vitest.e2e.config.ts` drops this file from that pass and
+ * `browser/scripts/test.sh` grades it against `dist/wasm`. Whether simd128
+ * codegen happened at all is graded by `browser/scripts/check_simd.sh`. */
 import { describe, expect, it } from "vitest";
 
-describe("z() benchmark (simd128 acceptance)", () => {
-  it("4-port x 2000-point z() conversion stays well under the scalar ceiling", async () => {
+describe("z() benchmark (shipped artifact)", () => {
+  it("4-port x 2000-point z() conversion stays under the ceiling", async () => {
     const m = await import("../../src/index.browser.ts");
     const npoints = 2000;
     const nports = 4;
@@ -15,14 +19,27 @@ describe("z() benchmark (simd128 acceptance)", () => {
     for (let i = 0; i < data.length; i++) data[i] = (i % 17) / 34 - 0.25;
     const ts = await m.Touchstone.fromData(axis, data, [50.0], "S");
 
-    await ts.z;
     const calls = 20;
-    const t0 = performance.now();
-    for (let i = 0; i < calls; i++) await ts.z;
-    const ms = (performance.now() - t0) / calls;
-    console.log(`z() benchmark: ${ms.toFixed(3)} ms/call (${nports}p x ${npoints}pt)`);
-    // Generous ceiling: a CI machine under load must pass.
-    expect(ms).toBeLessThan(50);
+    // Warm-up call: the first conversion carries one-time setup costs that must
+    // not enter the timed set.
+    await ts.z;
+    let minMs = Number.POSITIVE_INFINITY;
+    let maxMs = 0;
+    for (let i = 0; i < calls; i++) {
+      const started = performance.now();
+      await ts.z;
+      const elapsed = performance.now() - started;
+      minMs = Math.min(minMs, elapsed);
+      maxMs = Math.max(maxMs, elapsed);
+    }
+    console.log(
+      `z() benchmark: min ${minMs.toFixed(3)} ms/call (worst ${maxMs.toFixed(3)}) ` +
+        `(${nports}p x ${npoints}pt)`,
+    );
+    // Same artifact measured in node: 1.28 ms/call for z(), 0.14 ms for the
+    // result copy alone. ~5x headroom absorbs a loaded runner while still
+    // tripping on a lost optimization or an extra whole-array copy.
+    expect(minMs).toBeLessThan(8);
     await ts.drop();
   }, 30_000);
 });

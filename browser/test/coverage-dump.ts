@@ -4,6 +4,8 @@
 // load — keeping them out of the TS coverage denominator keeps that threshold
 // honest.
 
+import type { FetchStubMode } from "../src/types.ts";
+
 /** The dump entry points the instrumented glue exports (absent on a
  * production instance). */
 export interface CoverageInstance {
@@ -46,21 +48,32 @@ export function dumpCoverage(
 /** @internal Install a fetch stub on the worker's own global so a later
  * `fromUrl` drives core's fetch error arms. web_sys looks up `fetch` on the
  * global at call time (`arg0.fetch(...)` in the glue), so replacing it here is
- * observed by wasm. `reject` makes `Response.arrayBuffer()` reject (the
- * await error arm); `invalid` resolves bytes that are not valid Touchstone
- * (the parse-error arm — core's `from_bytes` rejects them). Coverage-chain
+ * observed by wasm. `nobody` resolves a response with no body; `readreject`
+ * resolves a body stream whose `read()` rejects; `invalid` streams bytes that
+ * are not valid Touchstone (core's parser rejects them). Coverage-chain
  * only: production never calls it. */
-export function installFetchStub(mode: "textthrow" | "reject" | "invalid"): void {
+export function installFetchStub(mode: FetchStubMode): void {
   const scope = globalThis as unknown as { fetch: typeof fetch };
-  // web_sys maps a synchronous throw from `arrayBuffer()` to Rust `Err` (the
-  // `resp.array_buffer().map_err` arm); a rejected Promise maps to the await
-  // error arm; invalid Touchstone bytes make core's `from_bytes` reject
-  // (parse arm).
-  const arrayBuffer = () => {
-    if (mode === "textthrow") throw new Error("stub arrayBuffer throw");
-    if (mode === "reject") return Promise.reject(new Error("stub arrayBuffer reject"));
-    return Promise.resolve(new TextEncoder().encode("not a touchstone file").buffer as ArrayBuffer);
+  const body = (chunks: Uint8Array[]): ReadableStream =>
+    new ReadableStream({
+      start(controller) {
+        for (const chunk of chunks) controller.enqueue(chunk);
+        controller.close();
+      },
+    });
+  const response: { ok: boolean; status: number; body: ReadableStream | null } = {
+    ok: true,
+    status: 200,
+    body:
+      mode === "nobody"
+        ? null
+        : mode === "readreject"
+          ? new ReadableStream({
+              pull(controller) {
+                controller.error(new Error("stub stream read reject"));
+              },
+            })
+          : body([new TextEncoder().encode("not a touchstone file")]),
   };
-  scope.fetch = (() =>
-    Promise.resolve({ ok: true, status: 200, arrayBuffer })) as unknown as typeof fetch;
+  scope.fetch = (() => Promise.resolve(response)) as unknown as typeof fetch;
 }

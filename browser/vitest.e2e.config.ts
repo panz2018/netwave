@@ -47,6 +47,9 @@ export default defineConfig({
     : undefined,
   test: {
     include: ["test/unit/**/*.test.ts", "test/e2e/**/*.test.ts"],
+    // The perf pin must not grade this build: debug + counters + no `+simd128`
+    // says nothing about the shipped artifact, which `test.sh` grades itself.
+    ...(chain ? { exclude: ["**/browser-simd-bench.test.ts"] } : {}),
     ...(chain ? { setupFiles: ["./test/e2e/coverage-dump.ts"] } : {}),
     browser: {
       enabled: true,

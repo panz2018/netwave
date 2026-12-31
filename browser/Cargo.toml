@@ -21,8 +21,14 @@ netwave = { path = "../core", default-features = false, features = ["wasm-budget
 js-sys = { version = "0.3", features = ["std"] }
 wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
-# fromUrl fetches over HTTP on the worker's global scope (WorkerGlobalScope).
-web-sys = { version = "0.3", features = ["WorkerGlobalScope", "Response", "Request", "RequestInit", "Headers"] }
+# fromUrl fetches over HTTP on the worker's global scope (WorkerGlobalScope) and
+# streams the response body; fromFile streams the caller's `File.stream()`.
+web-sys = { version = "0.3", features = [
+  "WorkerGlobalScope",
+  "Response",
+  "ReadableStream",
+  "ReadableStreamDefaultReader",
+] }
 # LLVM profiling runtime for the browser rust coverage chain (no_std,
 # self-contained). Pulled in only by the `coverage` feature, so production
 # builds exclude it.

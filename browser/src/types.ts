@@ -11,24 +11,6 @@
  * users never pass a handle across the public API. */
 export type Handle = number;
 
-/** Buffer + view-rebuild metadata. Views MUST be rebuilt from this after
- * await (zero-copy-roundtrip contract). `shape`/`frequency` ride the
- * result back in the same message (metadata piggyback) — reading them
- * never costs an extra worker roundtrip. */
-export interface NetwaveBuffer {
-  /** The underlying ArrayBuffer (transferred in from the worker). */
-  buffer: ArrayBuffer;
-  /** Byte offset into `buffer` (always 0 on the node/napi path). */
-  byteOffset: number;
-  /** Number of f64 complex elements (= nfreq*nports*nports). */
-  length: number;
-  /** (nfreq, nports, nports) — piggybacked metadata. */
-  shape: [number, number, number];
-  /** Frequency axis in Hz (f64) — piggybacked metadata. Empty when the
-   * data carries no frequency axis. */
-  frequency: Float64Array;
-}
-
 /** Worker request envelope (main thread -> resident worker). Generic
  * dispatch (api-contract spec): `{id, handle, method, args}` forwarded
  * verbatim to the single core entry `call`. A numeric handle addresses an
@@ -53,11 +35,11 @@ export type ControlRequest =
   | { control: "stubFetch"; mode: FetchStubMode };
 
 /** @internal Which fetch failure a `stubFetch` control message installs:
- * `textthrow` makes `Response.arrayBuffer()` throw synchronously (drives the
- * `resp.array_buffer().map_err` arm); `reject` makes it return a rejected
- * Promise (drives the await error arm); `invalid` resolves bytes that are not
- * valid Touchstone (drives the parse-error arm in `fromUrl`). */
-export type FetchStubMode = "textthrow" | "reject" | "invalid";
+ * `nobody` resolves a response whose `body` is null (drives the no-body arm);
+ * `readreject` resolves a body stream whose `read()` rejects (drives the
+ * stream-read arm, wrapped as a fetch failure); `invalid` streams bytes that
+ * are not valid Touchstone (drives the parse-error arm in `fromUrl`). */
+export type FetchStubMode = "nobody" | "readreject" | "invalid";
 
 /** Coverage-chain reply payload: the raw profraw bytes (structuredClone
  * carries them across the worker boundary; the base64 encoding is only for
@@ -68,13 +50,23 @@ export interface CoverageDump {
   signature: string;
 }
 
-/** Worker reply envelope (worker -> main thread). `result.shape` and
- * `result.frequency` ride the same message (metadata piggyback). `string[]`
- * carries the vocabulary list (`frequencyUnits`). `coverage` answers a
- * control dump (null when the instance is not instrumented). */
+/** @internal A planned parse: core's answer to a whole-bytes `fromBytes` when the
+ * document can be cut at row boundaries. `scatter` is one self-contained request per
+ * section (bytes, row starts, spec — buffers a worker of its own reads and nothing
+ * else), `finish` assembles their answers in send order. The resident worker runs it and
+ * replies with the finished handle: no shell sees the plan and no public verb names it. */
+export interface ParsePlan {
+  scatter: { handle: Handle | string; method: string; args: unknown[] }[];
+  finish: { handle: Handle | string; method: string; args: unknown[] };
+}
+
+/** Worker reply envelope (worker -> main thread). `result` is whatever core's
+ * dispatch returned for that verb: a typed array, a handle, an object like
+ * `data()`'s `{values, shape}`, or the `frequencyUnits` list. `coverage`
+ * answers a control dump (null when the instance is not instrumented). */
 export interface WorkerResponse {
   id: number;
-  result?: NetwaveBuffer | number | Handle | string[];
+  result?: Float64Array | Uint8Array | number | string[] | Record<string, unknown>;
   error?: string;
   coverage?: CoverageDump | null;
   /** Acknowledges a `stubFetch` control message (the stub is now installed). */

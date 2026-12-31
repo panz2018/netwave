@@ -83,17 +83,19 @@ describe("browser touchstone factories", () => {
     await ts.drop();
   });
 
-  it("fromFile transfers the bytes (buffer detached afterwards)", async () => {
+  it("fromFile streams the file in (no whole-file buffer)", async () => {
     const m = await import("../../src/index.browser.ts");
     const bytes = new TextEncoder().encode(Z2P);
-    const buf = bytes.buffer as ArrayBuffer;
     const ts = await m.Touchstone.fromFile({
       name: "dut.s2p",
-      arrayBuffer: () => Promise.resolve(buf),
+      stream: () =>
+        new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes);
+            controller.close();
+          },
+        }),
     } as unknown as File);
-    // Transfer: the caller's ArrayBuffer is detached (byteLength 0) — the
-    // bytes moved into the worker (single ownership).
-    expect(buf.byteLength).toBe(0);
     expect(await ts.name()).toBe("dut");
     expect(await ts.nports()).toBe(2);
     expect(await ts.version()).toBe("1.1");
@@ -110,19 +112,21 @@ describe("browser touchstone factories", () => {
 
   it("fromFile explicit encoding is an instruction; explicit nports overrides filename", async () => {
     const m = await import("../../src/index.browser.ts");
-    const latin = () => Promise.resolve(LATIN1.slice().buffer as ArrayBuffer as ArrayBuffer);
+    const fileOf = (name: string, bytes: Uint8Array) =>
+      ({
+        name,
+        stream: () =>
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes);
+              controller.close();
+            },
+          }),
+      }) as unknown as File;
     await expect(
-      m.Touchstone.fromFile(
-        { name: "dut.s1p", arrayBuffer: latin } as unknown as File,
-        undefined,
-        "UTF-8",
-      ),
+      m.Touchstone.fromFile(fileOf("dut.s1p", LATIN1.slice()), undefined, "UTF-8"),
     ).rejects.toThrow(/UTF-8/);
-    const wrong = () => Promise.resolve(BODY_1P.slice().buffer as ArrayBuffer as ArrayBuffer);
-    const ts = await m.Touchstone.fromFile(
-      { name: "dut.s2p", arrayBuffer: wrong } as unknown as File,
-      1,
-    );
+    const ts = await m.Touchstone.fromFile(fileOf("dut.s2p", BODY_1P.slice()), 1);
     expect(await ts.nports()).toBe(1);
     expect(await ts.name()).toBe("dut");
     await ts.drop();
@@ -393,5 +397,46 @@ describe("browser touchstone lifecycle", () => {
     await expect(ts.nports()).rejects.toThrow(/handle/);
     // Idempotent: a second drop resolves.
     await ts.drop();
+  });
+});
+
+// Dirty shapes are unit-test content: inline fixtures, not oracle/samples/.
+const S1P_CRLF = S1P.replaceAll("\n", "\r\n");
+const S1P_COMMENTS = `! comment one
+# GHZ S RI R 50
+1.0 1.0 0.1
+! between rows
+2.0 0.9 -0.2
+`;
+const S1P_TAB = "! comment one\n# GHZ S RI R 50\n1.0\t1.0\t0.1\n2.0\t0.9\t-0.2\n";
+const S1P_UNSORTED = "! comment one\n# GHZ S RI R 50\n2.0 0.9 -0.2\n1.0 1.0 0.1\n";
+
+describe("browser touchstone dirty shapes", () => {
+  it.each([
+    ["crlf", S1P_CRLF],
+    ["tab", S1P_TAB],
+    ["unsorted", S1P_UNSORTED],
+  ])("%s carries no data", async (_shape, dirty) => {
+    // Line endings, separators and row order change neither values nor bytes.
+    const m = await import("../../src/index.browser.ts");
+    const clean = await m.Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
+    const ts = await m.Touchstone.fromText(dirty, 1, "/tmp/dir/filter.s1p");
+    expect(Array.from(await ts.f)).toEqual([1e9, 2e9]);
+    expect(Array.from(await ts.s)).toEqual(Array.from(await clean.s));
+    expect(Array.from(await ts.toBytes("S", "RI"))).toEqual(
+      Array.from(await clean.toBytes("S", "RI")),
+    );
+  });
+
+  it("keeps interleaved comment text in order and renders idempotently", async () => {
+    // An extra comment changes the document, so the invariant is re-render stability.
+    const m = await import("../../src/index.browser.ts");
+    const ts = await m.Touchstone.fromText(S1P_COMMENTS, 1, "/tmp/dir/filter.s1p");
+    expect((await ts.comments()).split("\n")).toEqual(["comment one", "between rows"]);
+    const again = await m.Touchstone.fromText(await ts.toText("S", "RI"), 1, "/tmp/dir/filter.s1p");
+    expect(Array.from(await again.s)).toEqual(Array.from(await ts.s));
+    expect(Array.from(await again.toBytes("S", "RI"))).toEqual(
+      Array.from(await ts.toBytes("S", "RI")),
+    );
   });
 });

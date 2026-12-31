@@ -124,11 +124,14 @@ pnpm -C browser test:unit
 # The ignore regex drops third-party crates so the denominator is netwave's own
 # browser/src glue only (core's lines are graded by the native coverage chain).
 WASM_COV_DIR="$PWD/browser/target-wasm-cov"
+# Start with no instrumented dir at all. The grading step below globs every .ll
+# under here, and a dependency bump leaves two cargo metadata hashes side by
+# side: the guard on the checkout root cannot tell the superseded generation from
+# this one, so grading it reports zero hits for lines this round did cover. The
+# root cause was seen once after `cargo update -p syn` (codecov 0/741) and
+# disappeared with exactly this wipe, which is why it stays unconditional.
+rm -rf "$WASM_COV_DIR"
 mkdir -p "$WASM_COV_DIR/profraw" coverage
-# Start the dump dir empty: the merge below globs profraw/*.profraw, so a stale
-# profraw from an earlier chain (or a different driver) would silently union
-# into this round's report and mask real gaps — same for cgu*.o, reset below.
-rm -f "$WASM_COV_DIR"/profraw/*.profraw
 CC="$WASI_SDK_CLANG" RUSTC_BOOTSTRAP=1 \
   CFLAGS_wasm32_unknown_unknown="--target=wasm32-unknown-unknown --sysroot=" \
   RUSTFLAGS="-Cinstrument-coverage -Zno-profiler-runtime --emit=llvm-ir" \
@@ -144,6 +147,11 @@ wasm-bindgen --target web --out-dir "$PWD/browser/dist/wasm-cov" \
 NETWAVE_WASM_DIR="$PWD/browser/dist/wasm-cov" \
   NETWAVE_COV_OUT="$WASM_COV_DIR/profraw" \
   pnpm -C browser test:e2e --coverage.enabled=false
+# Perf pass on the shipped artifact: the z() bench is excluded from the run above
+# (instrumented debug measures instrumentation, not the product), so grade it here,
+# where no alias redirects the worker and the browser loads dist/wasm — release,
+# LTO, +simd128. Coverage off: this pass grades milliseconds, not lines.
+pnpm -C browser test:e2e test/e2e/browser-simd-bench.test.ts --coverage.enabled=false
 "$LLVM_BIN/llvm-profdata" merge -sparse "$WASM_COV_DIR"/profraw/*.profraw \
   -o "$WASM_COV_DIR/merged.profdata"
 # llc needs the short host arch, not the full triple. The instrumented core CGU
@@ -181,7 +189,6 @@ if [ "$(printf '%s\n' "$roots" | grep -c .)" -gt 1 ]; then
   echo "clear the cache and rerun: rm -rf browser/target-wasm-cov" >&2
   exit 1
 fi
-rm -f "$WASM_COV_DIR"/cgu*.o
 i=0
 while IFS= read -r ll; do
   "$LLVM_BIN/llc" --march="$HOST_ARCH" --filetype=obj \

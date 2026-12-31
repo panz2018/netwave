@@ -31,6 +31,26 @@ function rawError(handle: number | string, method: string, args: unknown[]): Pro
   });
 }
 
+/** Send one raw worker request and resolve with its reply: the coverage driver
+ * for a resource whose handle no typed shell ever exposes (the incremental
+ * export cursor) — `rawError` above can only report failure. */
+function ask<T>(
+  handle: number | string,
+  method: string,
+  args: unknown[],
+): Promise<{ result?: T; error?: string }> {
+  const id = Math.floor(Math.random() * 1e9);
+  return new Promise((resolve) => {
+    const stop = harness.onReply((res) => {
+      if (res.id === id) {
+        stop();
+        resolve({ result: res.result as T | undefined, error: res.error });
+      }
+    });
+    harness.singleton()?.postMessage({ id, handle, method, args });
+  });
+}
+
 // 2-port H, RI, R 50. v1.x 2-port column order is N11,N21,N12,N22.
 const H2P = `# GHZ H RI R 50
 1.0 1 0 2 0 3 0 4 0
@@ -387,6 +407,19 @@ describe("dispatch argument-type guards (raw worker requests)", () => {
     const m = await import("../../src/index.browser.ts");
     const ts = await m.Touchstone.fromText("# GHZ S RI R 50\n1.0 1.0 0.1\n", 1);
     expect(await rawError(ts.handle, "nope", [])).toContain("unknown method");
+    await ts.drop();
+  });
+
+  it("an unknown method on an export cursor handle rejects", async () => {
+    const m = await import("../../src/index.browser.ts");
+    const ts = await m.Touchstone.fromText("# GHZ S RI R 50\n1.0 1.0 0.1\n", 1);
+    // `toWritable` owns the cursor through its whole pump, so only a raw request
+    // can name a method the cursor does not implement — and reclaim it.
+    const started = await ask<{ handle: number }>(ts.handle, "toChunks", ["S", "RI", null]);
+    const cursor = started.result?.handle;
+    expect(cursor, JSON.stringify(started)).toBeTypeOf("number");
+    expect(await rawError(cursor as number, "nope", [])).toContain('unknown method "nope"');
+    expect(await rawError(cursor as number, "drop", [])).toBe("");
     await ts.drop();
   });
 });

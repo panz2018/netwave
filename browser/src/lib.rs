@@ -83,8 +83,9 @@ mod __cov {
     /// production `build` compiles none of this.
     #[wasm_bindgen::prelude::wasm_bindgen]
     pub fn __cov_drive() {
-        use crate::resources::{insert, instance_call};
+        use crate::resources::{Resource, insert, instance_call};
         use netwave::frequency::{Frequency, FrequencyUnit, WavelengthUnit};
+        use netwave::touchstone::{Touchstone, TouchstoneFormat, TouchstoneParameter};
 
         // A dropped-but-still-owned sweep: every getter takes its
         // `if self.dropped { return Err(Dropped) }` arm, and formatting the
@@ -139,6 +140,22 @@ mod __cov {
         // resolve_fetch_scope error synchronously, so the instrumented wasm
         // counts that arm (the dependency-injection point replacing core's old
         // unreachable fetch arm).
-        crate::touchstone_glue::drive_fetch_bytes_reject_arm();
+        crate::touchstone_glue::drive_fetch_parse_reject_arm();
+
+        // A pooled parse's two arms the fan-out only runs inside section workers, which
+        // are gone before this worker drains its counters: a short plan's refusal and a
+        // section filled in THIS realm.
+        crate::touchstone_glue::drive_finish_refusal();
+        crate::touchstone_glue::drive_section_fill();
+
+        // The export cursor's `as_any`: no factory reads a cursor back out of the
+        // table, so JS dispatch cannot reach the downcast arm — the driver calls
+        // it directly, the same idiom as `drive_copy_arms` above.
+        let sweep = Touchstone::from_text("# GHZ S RI R 50\n1.0 1.0 0.1\n", Some(1), None)
+            .expect("a valid one-port document");
+        let (_, cursor) = sweep
+            .to_chunks(TouchstoneParameter::S, TouchstoneFormat::RI, None)
+            .expect("S/RI is valid for one port");
+        let _ = cursor.as_any();
     }
 }

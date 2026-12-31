@@ -62,12 +62,13 @@ getWorker().addEventListener("message", ({ data }: MessageEvent<WorkerResponse>)
 
 /** Send one generic request to the resident worker and await its reply.
  * `handle`: string = core module namespace (factories/free functions),
- * number = instance in the core table. */
+ * number = instance in the core table. `transfer` moves an `ArrayBuffer` (bytes)
+ * or a `ReadableStream` (`fromFile`) into the worker: the caller's copy dies. */
 const call = <T>(
   handle: Handle | string,
   method: string,
   args: unknown[],
-  transfer?: ArrayBuffer[],
+  transfer?: Transferable[],
 ): Promise<T> => {
   const id = ++seq;
   return new Promise<T>((resolve, reject) => {
@@ -217,7 +218,7 @@ export interface TouchstoneData {
  * handle. Data
  * lives in the worker; the shell holds only the handle.
  * `toFile`/`fromFile` are shell-only async platform glue (the browser
- * has no filesystem): `fromFile` transfers the bytes in, `toFile`
+ * has no filesystem): `fromFile` transfers a byte stream in, `toFile`
  * receives `{filename, bytes}` back and wraps them into a `File`.
  */
 export class Touchstone {
@@ -233,13 +234,13 @@ export class Touchstone {
     );
   }
 
-  /** Parse raw bytes inside the worker. `encoding` whitelists `"UTF-8"` and
-   * `"ISO-8859-1"` (case/hyphen-insensitive aliases `utf8`/`latin1`/
-   * `latin-1`/`iso88591`); omit it to guess: strict UTF-8 (BOM stripped)
-   * first, falling back to ISO-8859-1. An explicit `encoding` is an
-   * instruction — decode failures error, never silently switch encoding.
-   * The bytes are MOVED via transfer (single ownership):
-   * afterwards the caller's buffer is detached. */
+  /** Parse raw bytes inside the worker. `encoding` whitelists `"UTF-8"` and `"ISO-8859-1"`
+   * (case/hyphen-insensitive aliases `utf8`/`latin1`/`latin-1`/`iso88591`); omit it to
+   * guess: strict UTF-8 (BOM stripped) first, falling back to ISO-8859-1. An explicit
+   * `encoding` is an instruction — decode failures error, never silently switch encoding.
+   * The bytes are MOVED via transfer (single ownership): afterwards the caller's buffer is
+   * detached. A document big enough to split is parsed by section workers the resident
+   * worker derives from this machine's own concurrency; either way, the same handle. */
   static fromBytes(
     bytes: Uint8Array,
     nports?: number,
@@ -249,22 +250,24 @@ export class Touchstone {
     return call<Handle>(
       "touchstone",
       "fromBytes",
-      [bytes, nports ?? null, path ?? null, encoding ?? null],
+      [bytes, nports ?? null, path ?? null, encoding ?? null, navigator.hardwareConcurrency],
       [bytes.buffer as ArrayBuffer],
     ).then((handle) => new Touchstone(handle));
   }
 
-  /** Read a `File` and parse it in the worker. The bytes are MOVED via
-   * transfer (single ownership): afterwards the caller's
-   * buffer is detached. The filename rides along for the name pipeline.
-   * `nports`/`encoding` behave exactly as in `fromBytes`. */
+  /** Read a `File` by streaming it into the worker's incremental parser: bytes
+   * cross as a `ReadableStream` opened off the `File` here and MOVED via
+   * transfer, so that stream ends closed while the `File` stays usable; wasm
+   * consumes it in fixed windows, keeping peak memory the parsed data plus one
+   * window, not the file. The filename rides along for the name pipeline;
+   * `nports`/`encoding` behave as in `fromBytes`. */
   static async fromFile(file: File, nports?: number, encoding?: string): Promise<Touchstone> {
-    const buf = (await file.arrayBuffer()) as ArrayBuffer;
+    const stream = file.stream();
     const handle = await call<Handle>(
       "touchstone",
-      "fromBytes",
-      [new Uint8Array(buf), nports ?? null, file.name, encoding ?? null],
-      [buf],
+      "fromStream",
+      [stream, nports ?? null, file.name, encoding ?? null],
+      [stream],
     );
     return new Touchstone(handle);
   }
@@ -423,6 +426,49 @@ export class Touchstone {
       [parameter, format, path ?? null, encoding ?? null],
     );
     return new File([bytes.buffer as ArrayBuffer], filename);
+  }
+
+  /** Stream the rendered document into a `WritableStream`: the browser-only
+   * export verb for callers with no filesystem and no room for the whole
+   * document. Core owns every byte — the pump takes the header then one row
+   * chunk per call, the same loop `toFile`'s one-shot export walks, and each
+   * chunk's buffer arrives transferred, so peak memory is the data plus one
+   * chunk. The pump loop and `onProgress` (one call per row chunk, as
+   * `(chunksDone, chunksTotal)`) live here: worker protocol, no math.
+   * `parameter`/`format`/`encoding` behave as in `toBytes`; every logic error
+   * rejects before a byte reaches `writable`, which is then closed on success
+   * and aborted with the failure otherwise. */
+  async toWritable(
+    writable: WritableStream<Uint8Array>,
+    parameter: string,
+    format: string,
+    encoding?: string,
+    onProgress?: (chunksDone: number, chunksTotal: number) => void,
+  ): Promise<void> {
+    const { handle, bytes, nchunks } = await call<{
+      handle: number;
+      bytes: Uint8Array;
+      nchunks: number;
+    }>(this.handle, "toChunks", [parameter, format, encoding ?? null]);
+    const writer = writable.getWriter();
+    try {
+      await writer.write(bytes);
+      let chunksDone = 0;
+      for (;;) {
+        const chunk = await call<Uint8Array | null>(handle, "next", []);
+        if (chunk === null) break;
+        await writer.write(chunk);
+        chunksDone += 1;
+        onProgress?.(chunksDone, nchunks);
+      }
+      await writer.close();
+    } catch (err) {
+      // Tell the sink why nothing more is coming, then rethrow the caller's own.
+      await writer.abort(err);
+      throw err;
+    } finally {
+      await call<void>(handle, "drop", []);
+    }
   }
 
   /** Path/URL → filename with extension (worker `"touchstone"` namespace). */

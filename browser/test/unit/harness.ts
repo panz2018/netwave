@@ -17,19 +17,30 @@ import type { WorkerRequest, WorkerResponse } from "../../src/types.ts";
 export interface Harness {
   /** Replies observed from the worker (cloned, post-transfer). */
   posted: { msg: WorkerResponse; transfer: ArrayBuffer[] | undefined }[];
+  /** Requests observed on the shell side, with the transfer list the shell
+   * passed (what a verb MOVES into the worker is part of its contract). */
+  sent: { msg: WorkerRequest; transfer: Transferable[] }[];
   /** Count of postMessage calls made by the shell. */
   shellPosts(): number;
   /** Count of Worker instances constructed. */
   workerInstances(): number;
   /** The shell's singleton worker (globalThis registry). Available after
-   * the shell's first await. */
-  singleton(): { postMessage: (m: WorkerRequest, t?: ArrayBuffer[]) => void } | undefined;
+   * the shell's first await. The options form mirrors `Worker.postMessage`. */
+  singleton():
+    | {
+        postMessage: (
+          m: WorkerRequest,
+          options?: StructuredSerializeOptions | Transferable[],
+        ) => void;
+      }
+    | undefined;
   /** Subscribe to worker replies (all of them); returns unsubscribe. */
   onReply(fn: (res: WorkerResponse) => void): () => void;
 }
 
 export async function installResidentWorkerHarness(): Promise<Harness> {
   const posted: Harness["posted"] = [];
+  const sent: Harness["sent"] = [];
   const replyFns = new Set<(res: WorkerResponse) => void>();
   let instances = 0;
   let posts = 0;
@@ -57,15 +68,33 @@ export async function installResidentWorkerHarness(): Promise<Harness> {
     const onmessage = fakeSelf.onmessage;
     class FakeWorker {
       onmessage: ((ev: MessageEvent<WorkerResponse>) => void) | null = null;
+      /** Set by the resident worker's template when it ends a section worker. */
+      terminated = false;
+      /** Listeners registered for `"error"` on THIS worker: a real worker reports a
+       * script or realm failure there, so a test must fire one without the message
+       * listeners above seeing it. */
+      private readonly errors = new Set<(ev: { message: string }) => void>();
       constructor() {
         instances++;
       }
-      addEventListener(_type: string, fn: (ev: MessageEvent<WorkerResponse>) => void) {
-        shellListeners.add(fn);
+      addEventListener(type: string, fn: (ev: never) => void) {
+        if (type === "message") {
+          shellListeners.add(fn as (ev: MessageEvent<WorkerResponse>) => void);
+        } else {
+          this.errors.add(fn as (ev: { message: string }) => void);
+        }
+      }
+      /** Fires this worker's `"error"` listeners, as a worker whose realm died would. */
+      emitError(message: string): void {
+        for (const fn of this.errors) fn({ message });
+      }
+      terminate(): void {
+        this.terminated = true;
       }
       postMessage(msg: WorkerRequest, options?: StructuredSerializeOptions) {
         posts++;
         const cloned = structuredClone(msg, options ?? {});
+        sent.push({ msg: cloned, transfer: options?.transfer ?? [] });
         void onmessage({ data: cloned } as unknown as MessageEvent<WorkerRequest>);
       }
     }
@@ -94,6 +123,7 @@ export async function installResidentWorkerHarness(): Promise<Harness> {
         const options: StructuredSerializeOptions = Array.isArray(transfer)
           ? { transfer }
           : (transfer ?? {});
+        sent.push({ msg, transfer: options.transfer ?? [] });
         super.postMessage(msg, options);
       }
     }
@@ -106,12 +136,18 @@ export async function installResidentWorkerHarness(): Promise<Harness> {
 
   return {
     posted,
+    sent,
     shellPosts: () => posts,
     workerInstances: () => instances,
     singleton: () =>
       (
         globalThis as unknown as {
-          __netwaveWorker?: { postMessage: (m: WorkerRequest, t?: ArrayBuffer[]) => void };
+          __netwaveWorker?: {
+            postMessage: (
+              m: WorkerRequest,
+              options?: StructuredSerializeOptions | Transferable[],
+            ) => void;
+          };
         }
       ).__netwaveWorker,
     onReply: (fn) => {
