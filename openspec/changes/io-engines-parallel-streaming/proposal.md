@@ -339,3 +339,21 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
   "exit 101" 无位置无原因（本轮实测：浏览器链在闸门序列里退 101，原样复现 4 次
   全绿，30 分钟定不了根因）。非零退出 MUST 打印命令原文与该命令输出尾部，成功
   MUST 保持静默；判定口径（非零即未完成）不变。
+- `pyo3-env-entry-guard`：环境事实的取值来源 MUST 是仓库自己算出来的，MUST NOT 是编辑器
+  配置——裸 shell 下 pyo3 自选 PATH 上的解释器，发行版把可链接的 libpython 切进了 dev 包，
+  `cargo build --workspace --all-targets` 遂死在 `cannot find -lpythonX.Y`（本轮 pre-commit
+  钩子实测：`check:rs` 的 clippy 不链接故绿，红在链期）。守卫判据 MUST 按链接器口径评
+  （`LDLIBRARY`/`LIBRARY` 是否落在 `LIBDIR`），MUST NOT 按"某个环境变量是否设置"评：CI 不
+  设三件套也照样绿，硬要求设变量即假红；只在 linux 评（macOS 走 framework、Windows 走
+  python.lib）。**归属 = 仓库根命令面，包入口不承载仓库环境策略**：node 只编 napi、
+  browser 只编 wasm32，都不链接 libpython；python 包自己的入口跑在 `uv run` 下自带 venv，
+  永远不会因此红。故程序落 `scripts/check_pyo3_env.py`（workspace-level tools），命令面落根
+  package.json 的 `check:env`：置于 `pnpm check` 首位（pre-commit 钩子几秒内说话），并前置在
+  `pnpm test:rs`——该链的全仓构建看门狗才链接 libpython，守卫挂根命令而非包脚本（已定裁决
+  `看门狗留守` 不动 `core/scripts/test.sh`）；`pnpm test` 不重复挂，其首位即 `test:rs`。
+  `test:rs` 里守卫写 `python3 scripts/check_pyo3_env.py` 而非 `pnpm check:env`：CI rust job
+  没有 pnpm/Node env，而 `check_ci` 要求根 `test:*` 的命令值在 ci.yml 逐字出现——写 pnpm 要么
+  CI 假红，要么为一条 40ms 检查给 rust job 装 Node；`python3` 本就是该链四个 OS 格都在调的。
+  CI lint job 亦因此覆盖：runner 镜像装了 `python3-dev`，`libpython3.12.so` 在 `LIBDIR`，实测口径为绿）。
+  `.vscode/settings.json` 的三件套注入写死机器专属路径，删除；export 行落
+  `python/README.md`，路径一律由 sysconfig 现算。

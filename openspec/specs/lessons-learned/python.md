@@ -4,10 +4,10 @@
 
 ### LL-014 pyo3 链接三件套
 
-- 犯过：VS Code 外构建 pyo3 找不到解释器
-- 规则：`VIRTUAL_ENV`/`PYO3_PYTHON`/`LD_LIBRARY_PATH` 指向 uv 管理的解释器；
-  `.vscode/settings.json` 编辑器内自动注入
-- 复发检测：可门禁化——CI/脚本显式导出三件套后构建
+- 犯过：裸 shell 构建时 pyo3 自选的解释器没有可链接的 libpython
+- 规则：`VIRTUAL_ENV`/`PYO3_PYTHON`/`LD_LIBRARY_PATH` 指向 uv 管理的解释器，export 行见 `python/README.md`
+- 复发检测：已门禁化——根 `pnpm check:env`（`check` 首位、`test:rs` 前置）评链接期可链接性
+- 保留判定：只评 linux 的链接期，运行期 loader 与非 linux 平台仍靠脚本自陈与 review
 
 ### LL-016 零拷贝 base-object 绑定与打包
 

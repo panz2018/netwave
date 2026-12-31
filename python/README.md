@@ -8,12 +8,20 @@ The public API and encoding contracts live in the code itself.
 
 ## Commands
 
-Run from this directory. Environment setup (venv, `PYO3_PYTHON`,
-`LD_LIBRARY_PATH`) is injected by `.vscode/settings.json`; outside VS Code see
-[CONTRIBUTING.md](../CONTRIBUTING.md).
+Run from this directory. Any shell that builds the Rust workspace needs pyo3
+pointed at this project's uv interpreter: with nothing exported, pyo3 resolves a
+distro `python3` instead, and the link step of a Rust test binary dies with
+`cannot find -lpythonX.Y` because that interpreter ships no linkable libpython.
+`pnpm check:env` grades the same condition — first in `pnpm check`, and ahead of
+`pnpm test:rs`, the entry whose chain builds every crate's targets — and prints
+these exports when the shell is missing them.
 
 ```bash
 uv sync                           # create/refresh .venv from uv.lock
+export VIRTUAL_ENV="$PWD/.venv"
+export PYO3_PYTHON="$VIRTUAL_ENV/bin/python"
+export LD_LIBRARY_PATH="$("$PYO3_PYTHON" -c "import sysconfig as s;print(s.get_config_var('LIBDIR'))")${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
 uv run maturin develop            # build the extension into .venv
 cargo fmt --check                 # format check of this crate's Rust (what CI runs)
 cargo fmt                         # auto-fix formatting
