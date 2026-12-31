@@ -233,6 +233,103 @@ class TestDynamicChangeNames:
         assert _scan(tmp_path) == 0
 
 
+class TestCjkArchaeology:
+    """Chinese archaeology narration -- how the code got here instead of what
+    it promises -- is reported. The fixed term 旧名清零 names a grading
+    criterion, so it stays green, and the preserved judgments (不再 / 废止) stay
+    green with it. Fixtures use the gate's own whitelist path so only the
+    stale-reference layer can fire: the CJK layer skips those files."""
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "# " + "该模块旧名为 legacy_parser",
+            "# " + "这条通道曾用另一个动词名",
+            "# " + "历史上该阈值由配置文件给出",
+        ],
+    )
+    def test_chinese_archaeology_in_comment_is_red(self, tmp_path, capsys, line):
+        _write(tmp_path, "scripts/check_probe.py", line, "x = 1")
+        assert _scan(tmp_path) == 1
+        assert "scripts/check_probe.py:1" in capsys.readouterr().out
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "# " + "旧名清零 与 引用归位 都由机器派生判定",
+            "# " + "本函数按当前契约返回错误码",
+        ],
+    )
+    def test_current_contract_chinese_wording_is_green(self, tmp_path, capsys, line):
+        _write(tmp_path, "scripts/check_probe.py", line, "x = 1")
+        assert _scan(tmp_path) == 0
+        assert "OK" in capsys.readouterr().out
+
+
+class TestBacktickCodenames:
+    """A backtick hyphenated token in a comment quotes a decision keyword from
+    a proposal, so it is reported even when no change directory carries that
+    name. A token that is a live spec capability name, an identifier in code,
+    or part of a scanned path is ordinary vocabulary and stays green, and text
+    under scripts/tests/ never legalizes a token: the self-tests quote the very
+    markers the gate hunts."""
+
+    def test_codename_in_comment_is_red(self, tmp_path, capsys):
+        _write(tmp_path, "core/src/lib.rs", "// " + "`pool-threshold-1m` moved the floor")
+        assert _scan(tmp_path) == 1
+        out = capsys.readouterr().out
+        assert "core/src/lib.rs:1" in out
+        assert "STALE REF" in out
+
+    def test_codename_and_marker_on_one_line_reports_once(self, tmp_path, capsys):
+        _write(tmp_path, "core/src/lib.rs", "// " + "LL-011 `pool-threshold-1m` moved it")
+        assert _scan(tmp_path) == 1
+        assert "check_comments: 1 stale reference(s) found" in capsys.readouterr().out
+
+    def test_codename_matching_live_spec_name_is_green(self, tmp_path, capsys):
+        os.makedirs(os.path.join(str(tmp_path), "openspec/specs/project-governance"))
+        with open(
+            os.path.join(str(tmp_path), "openspec/specs/project-governance/spec.md"),
+            "w",
+            encoding="utf-8",
+        ) as fh:
+            fh.write("# spec\n")
+        _write(tmp_path, "core/src/lib.rs", "// " + "`project-governance` owns this rule")
+        assert _scan(tmp_path) == 0
+
+    def test_codename_matching_code_identifier_is_green(self, tmp_path, capsys):
+        _write(tmp_path, "core/Cargo.toml", 'pool-resident = ["dep:tokio"]')
+        _write(
+            tmp_path,
+            "core/src/lib.rs",
+            "/// enabled by `pool-resident` at build time",
+            "fn main() {}",
+        )
+        assert _scan(tmp_path) == 0
+
+    def test_codename_matching_scanned_path_is_green(self, tmp_path, capsys):
+        _write(tmp_path, "core/src/mmap-reader/mod.rs", "fn main() {}")
+        _write(tmp_path, "core/src/lib.rs", "// " + "`mmap-reader` owns the syscall path")
+        assert _scan(tmp_path) == 0
+
+    def test_self_test_text_does_not_legalize_a_codename(self, tmp_path, capsys):
+        _write(tmp_path, "scripts/tests/test_bait.py", 'THRESHOLD = "pool-threshold-1m"')
+        _write(tmp_path, "core/src/lib.rs", "// " + "`pool-threshold-1m` moved the floor")
+        assert _scan(tmp_path) == 1
+
+    @pytest.mark.parametrize(
+        "line",
+        [
+            "// " + "`to_file.bin` holds the bytes",
+            "// " + "`s_mut` borrows the slice",
+            "// " + "`utf8`/`latin1` alias table",
+        ],
+    )
+    def test_plain_backtick_names_are_green(self, tmp_path, capsys, line):
+        _write(tmp_path, "core/src/lib.rs", line, "fn main() {}")
+        assert _scan(tmp_path) == 0
+
+
 class TestMainGuard:
     """The process exit code is what CI consumes; pin it through runpy so the
     `sys.exit(main())` line is covered and a regression that drops the exit code

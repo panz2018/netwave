@@ -12,7 +12,7 @@ information:
   `stage N` / `phase-N` / `phase N`, plus words meaning "an unfinished
   temporary shell" or "arrives later");
 - discussion codenames and archaeology narration ("replaces X", "no longer",
-  "deviation filed");
+  "deviation filed", Chinese 曾经/曾名/已删除/旧名, a backtick kebab token);
 - pointers to development documents (`spec: <capability>`, `LL-NNN`,
   iron-rule numbers, `openspec/`, `Plan/`): a reader of code never needs to
   open a planning document in order to use the API.
@@ -20,9 +20,10 @@ information:
 History is traced through git log, not through comments.
 
 The change-name pattern list is generated dynamically from the filesystem so
-a new change is covered without editing this script. Names that are also
-live spec capability names (e.g. `frequency-unit`) are excluded: they are
-ordinary vocabulary in code, not archaeology.
+a new change is covered without editing this script. Names that are also live
+spec capability names (e.g. `frequency-unit`) are ordinary vocabulary in code,
+not archaeology; a backtick kebab token earns that exclusion plus every real
+identifier and file name found outside comments (scripts/tests/ bait excluded).
 
 A second, independent check enforces the language-zone rule: every line (not
 only comments) of the scanned files MUST be free of CJK ideographs, since code,
@@ -62,8 +63,10 @@ DEV_DOC_POINTERS = re.compile(
 )
 
 # Archaeology narration: describes a transition from a previous state instead
-# of the current contract.
+# of the current contract. Chinese forms carry the same leakage; the fixed term
+# 旧名清零 names a grading criterion, so only that term keeps its retired-name word.
 ARCHAEOLOGY = re.compile(r"replaces X|no longer|deviation filed", re.IGNORECASE)
+CJK_ARCHAEOLOGY = re.compile(r"曾经|曾名|曾用|原本|已改名|已删除|历史上|旧名(?!清零)")
 
 # Run identifiers: a CI run number is only ever a development-process pointer.
 CI_RUN = re.compile(r"CI run [0-9]{6,}")
@@ -76,15 +79,15 @@ DATE_ATTRIBUTION = re.compile(
 )
 
 # Discussion codenames: decision numbers only make sense inside the document
-# that defines them.
+# that defines them, and so does a backtick-wrapped kebab token quoting a
+# proposal keyword. Real identifiers and file names pass (see non_comment_text).
 DECISION_CODENAME = re.compile(r"design decision [0-9]+|design D[0-9]+", re.IGNORECASE)
+HYPHEN_CODENAME = re.compile(r"`([a-z0-9]+(?:-[a-z0-9]+)+)`")
 
 COMMENT_PREFIXES = ("//", "///", "//!", "#", "/*", "*/", "* ", "--")
 
-# CJK gate: every line (not only comments) of the scanned suffixes is checked
-# for CJK ideographs. Fullwidth punctuation is out of scope. A line is exempt
-# only when the file is the gate's own source/self-test, or lives in a
-# Chinese-zone directory.
+# CJK gate: every line (not only comments) of the scanned suffixes, exempting
+# only the gate's own sources/self-tests and Chinese-zone directories.
 CJK = re.compile(r"[\u4e00-\u9fff]")
 
 EXEMPT_DIRS = (
@@ -126,12 +129,18 @@ def is_exempt(rel: str) -> bool:
     return False
 
 
-def change_names(root: str) -> list[str]:
-    """Change directory names, date prefix stripped, minus live spec names."""
-    live = {
+def live_spec_names(root: str) -> set[str]:
+    """Capability names of live specs: ordinary vocabulary in code, never
+    archaeology, so they are excluded from the codename families."""
+    return {
         os.path.basename(os.path.dirname(p))
         for p in glob(os.path.join(root, "openspec", "specs", "*", "spec.md"))
     }
+
+
+def change_names(root: str) -> list[str]:
+    """Change directory names, date prefix stripped, minus live spec names."""
+    live = live_spec_names(root)
     names = set()
     for base in (
         os.path.join(root, "openspec", "changes"),
@@ -234,6 +243,24 @@ def is_chinese_zone(rel: str) -> bool:
     return rel.startswith("openspec/") or rel.startswith("Plan/")
 
 
+def non_comment_text(root: str) -> str:
+    """Every scanned line with its comment removed, plus each scanned path:
+    the text where real identifiers and file names live. scripts/tests/ is
+    left out because its fixtures quote the markers this gate hunts on purpose,
+    so a test fixture can never legalize the codename it is testing."""
+    parts = []
+    for path, rel in iter_scanned_files(root):
+        if rel.startswith("scripts/tests/"):
+            continue
+        hash_lang = is_hash_lang(rel)
+        parts.append(rel)
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                comment = comment_slice(line, hash_lang)
+                parts.append(line[: len(line) - len(comment)] if comment else line)
+    return "\n".join(parts)
+
+
 def main() -> int:
     root = sys.argv[1] if len(sys.argv) > 1 else "."
     names = change_names(root)
@@ -242,10 +269,13 @@ def main() -> int:
         STAGE_WORDS,
         DEV_DOC_POINTERS,
         ARCHAEOLOGY,
+        CJK_ARCHAEOLOGY,
         CI_RUN,
         DATE_ATTRIBUTION,
         DECISION_CODENAME,
     ]
+    live = live_spec_names(root)
+    real_names = non_comment_text(root)
 
     bad = 0
     for path, rel in iter_scanned_files(root):
@@ -260,6 +290,12 @@ def main() -> int:
                         print(f"STALE REF      {path}:{i} {line.strip()[:70]}")
                         bad += 1
                         break
+                else:
+                    for token in HYPHEN_CODENAME.findall(comment):
+                        if token not in live and token not in real_names:
+                            print(f"STALE REF      {path}:{i} {line.strip()[:70]}")
+                            bad += 1
+                            break
 
     cjk_bad = 0
     for path, rel in iter_scanned_files(root):
