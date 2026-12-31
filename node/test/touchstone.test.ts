@@ -459,3 +459,42 @@ describe("touchstone node name pipeline", () => {
     expect(() => Touchstone.nportsFromFilename("no-ext")).toThrow(/nports/);
   });
 });
+
+// Dirty shapes are unit-test content: inline fixtures, not oracle/samples/.
+const S1P_CRLF = S1P.replaceAll("\n", "\r\n");
+const S1P_COMMENTS = `! comment one
+# GHZ S RI R 50
+1.0 1.0 0.1
+! between rows
+2.0 0.9 -0.2
+`;
+const S1P_TAB = "! comment one\n# GHZ S RI R 50\n1.0\t1.0\t0.1\n2.0\t0.9\t-0.2\n";
+const S1P_UNSORTED = "! comment one\n# GHZ S RI R 50\n2.0 0.9 -0.2\n1.0 1.0 0.1\n";
+
+describe("touchstone node dirty shapes", () => {
+  it.each([
+    ["crlf", S1P_CRLF],
+    ["tab", S1P_TAB],
+    ["unsorted", S1P_UNSORTED],
+  ])("%s carries no data", async (_shape, dirty) => {
+    // Line endings, separators and row order change neither values nor bytes.
+    const clean = await Touchstone.fromText(S1P, 1, "/tmp/dir/filter.s1p");
+    const ts = await Touchstone.fromText(dirty, 1, "/tmp/dir/filter.s1p");
+    expect(Array.from(ts.f)).toEqual([1e9, 2e9]);
+    expect(Array.from(ts.s)).toEqual(Array.from(clean.s));
+    expect(Array.from(await ts.toBytes("S", "RI"))).toEqual(
+      Array.from(await clean.toBytes("S", "RI")),
+    );
+  });
+
+  it("keeps interleaved comment text in order and renders idempotently", async () => {
+    // An extra comment changes the document, so the invariant is re-render stability.
+    const ts = await Touchstone.fromText(S1P_COMMENTS, 1, "/tmp/dir/filter.s1p");
+    expect(ts.comments.split("\n")).toEqual(["comment one", "between rows"]);
+    const again = await Touchstone.fromText(await ts.toText("S", "RI"), 1, "/tmp/dir/filter.s1p");
+    expect(Array.from(again.s)).toEqual(Array.from(ts.s));
+    expect(Array.from(await again.toBytes("S", "RI"))).toEqual(
+      Array.from(await ts.toBytes("S", "RI")),
+    );
+  });
+});

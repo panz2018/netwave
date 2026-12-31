@@ -1,8 +1,9 @@
 """Touchstone pyclass surface (spec: touchstone-core).
 
 Expected values are independent literals / closed-form.
-Same-machine roundtrips are bit-exact for RI; MA/DB compare within the
-manifest core_tol.
+Same-machine roundtrips are bit-exact for RI; MA/DB re-parses compare within
+the bound each test declares. This file grades one end against closed-form
+values, so it reads no oracle tolerance: those live in the cross-end harness.
 """
 
 import math
@@ -473,3 +474,66 @@ def test_drop_is_idempotent_and_post_drop_raises() -> None:
 def test_from_file_rejects_missing_path() -> None:
     with pytest.raises(ValueError, match="absent.s1p"):
         netwave.Touchstone.from_file("/nonexistent/dir/absent.s1p")
+
+
+# Dirty shapes are unit-test content: inline fixtures, not oracle/samples/.
+S1P_CRLF = S1P.replace("\n", "\r\n")
+S1P_COMMENTS = """! comment one
+# GHZ S RI R 50
+1.0 1.0 0.1
+! between rows
+2.0 0.9 -0.2
+"""
+S1P_TAB = "! comment one\n# GHZ S RI R 50\n1.0\t1.0\t0.1\n2.0\t0.9\t-0.2\n"
+S1P_UNSORTED = "! comment one\n# GHZ S RI R 50\n2.0 0.9 -0.2\n1.0 1.0 0.1\n"
+
+
+def _clean_touchstone() -> netwave.Touchstone:
+    return netwave.Touchstone.from_text(S1P, 1, "/tmp/dir/filter.s1p")
+
+
+@pytest.mark.parametrize(
+    "dirty",
+    [S1P_CRLF, S1P_TAB, S1P_UNSORTED],
+    ids=["crlf", "tab", "unsorted"],
+)
+def test_layout_carries_no_data(dirty: str) -> None:
+    """Line endings, separators and row order change neither values nor bytes.
+
+    Same comment text as S1P, so the rendered RI bytes must be identical: both
+    documents land through the same writer on the same machine.
+    """
+    clean = _clean_touchstone()
+    ts = netwave.Touchstone.from_text(dirty, 1, "/tmp/dir/filter.s1p")
+    assert ts.f.tolist() == [1e9, 2e9]
+    assert ts.s.tolist() == clean.s.tolist()
+    assert ts.to_bytes("S", "RI") == clean.to_bytes("S", "RI")
+
+
+def test_interleaved_comments_land_in_order_and_render_is_idempotent() -> None:
+    # An extra comment changes the document, so the invariant is re-render stability.
+    ts = netwave.Touchstone.from_text(S1P_COMMENTS, 1, "/tmp/dir/filter.s1p")
+    assert ts.comments.splitlines() == ["comment one", "between rows"]
+    again = netwave.Touchstone.from_text(ts.to_text("S", "RI"), 1, "/tmp/dir/filter.s1p")
+    assert again.s.tolist() == ts.s.tolist()
+    assert again.to_bytes("S", "RI") == ts.to_bytes("S", "RI")
+
+
+# dB to linear is a log/exp round trip through shortest-roundtrip decimals, so a
+# re-parse is not bit-exact (the RI test above is). This bound is the test's own:
+# 1e-12 relative covers log/exp error, 1e-15 absolute keeps near-zero values.
+DB_ROUNDTRIP_REL_TOL = 1e-12
+DB_ROUNDTRIP_ABS_TOL = 1e-15
+
+
+def test_db_rendering_decodes_back_to_the_same_values() -> None:
+    """A dB re-parse lands the original magnitudes within the declared bound."""
+    clean = _clean_touchstone()
+    again = netwave.Touchstone.from_text(clean.to_text("S", "DB"), 1, "/tmp/dir/filter.s1p")
+    for got, want in zip(again.s.ravel().tolist(), clean.s.ravel().tolist(), strict=True):
+        assert math.isclose(
+            got.real, want.real, rel_tol=DB_ROUNDTRIP_REL_TOL, abs_tol=DB_ROUNDTRIP_ABS_TOL
+        )
+        assert math.isclose(
+            got.imag, want.imag, rel_tol=DB_ROUNDTRIP_REL_TOL, abs_tol=DB_ROUNDTRIP_ABS_TOL
+        )
