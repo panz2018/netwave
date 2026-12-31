@@ -347,6 +347,14 @@ String（1.29GB 输入即 +1.3GB），`to_file` 先经 `to_bytes`→`to_text` �
   机器上——所以"三件套 export + 环境守卫"是把本机特征当项目前提，那版守卫整套删除。看门狗
   遂带 `--features pyo3/extension-module`（实测裸 shell 零 export 全仓绿、五个 crate 全编到、
   产物不链 libpython），`core/scripts/test.sh` 位置不动（已定裁决 `看门狗留守` 仍成立）。
+  该形状带出一个平台尾差（CI run 52899487559 的 `rust (darwin-arm64)`）：macOS 上
+  extension-module 让 cdylib 不链 libpython，裸 `cargo build` 当场 Undefined symbols，而
+  maturin 自己补 `-undefined dynamic_lookup`（`python/.venv/bin/maturin` 内含
+  `link-arg=-undefined`/`dynamic_lookup`），cargo 不补——maturin 格一直绿、看门狗独红即此。
+  正解取上游函数：`python/build.rs` 调 `pyo3_build_config::add_extension_module_link_args()`
+  （`pyo3-build-config-0.30.1/src/lib.rs:54,355` 写明"should be called from a build script"），
+  本机实测该调用在 `TARGET=aarch64-apple-darwin` 下吐两行 cdylib link arg、在
+  `x86_64-unknown-linux-gnu` 与 `x86_64-pc-windows-msvc` 下 no-op，故只有 darwin 格受影响。
   两条已实测否决的路：`.cargo/config.toml` 设 `VIRTUAL_ENV`——venv 缺失时 pyo3 只拼路径不
   回退（`impl_.rs:2600-2612`），CI rust job 无 venv 必红；把 extension-module 设为默认
   feature——`stub_gen` 这个 bin 立刻链不上（undefined reference to PyDict_SetItem）。

@@ -32,3 +32,6 @@ stub-gen = ["dep:pyo3-stub-gen"]
 name = "stub_gen"
 path = "src/bin/stub_gen.rs"
 required-features = ["stub-gen"]
+
+[build-dependencies]
+pyo3-build-config = "0.30"

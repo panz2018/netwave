@@ -5,9 +5,8 @@ use std::str::FromStr;
 
 use strum::{AsRefStr, EnumIter};
 
-/// Re-exported so callers can invoke [`FrequencyUnit::iter`] without adding
-/// a direct `strum` dependency (the trait must be in scope for method call
-/// syntax).
+/// Re-exported so callers can invoke [`FrequencyUnit::iter`] without adding a direct
+/// `strum` dependency (the trait must be in scope for method call syntax).
 pub use strum::IntoEnumIterator;
 
 /// Core parse/conversion errors.
@@ -137,12 +136,11 @@ pub enum FrequencyUnit {
 impl FrequencyUnit {
     /// Multiply a value expressed in this unit to obtain hertz.
     ///
-    /// An SI prefix's multiplier is exactly 10^3n (kilo 10^3 … tera 10^12):
-    /// every value here is a power of ten exactly representable in f64, so
-    /// conversions are bit-exact and no tolerance is ever needed. Internal
-    /// helper: deliberately NOT exposed to py/ts — bindings read variant names
-    /// from this enum, never numeric tables. The `match` is exhaustive on
-    /// purpose: a variant added without its multiplier fails to compile.
+    /// An SI prefix's multiplier is exactly 10^3n (kilo 10^3 … tera 10^12): every
+    /// value here is a power of ten exactly representable in f64, so conversions are
+    /// bit-exact and no tolerance is ever needed. Internal helper: deliberately NOT
+    /// exposed to py/ts — bindings read variant names from this enum, never numeric
+    /// tables. The `match` is exhaustive: a variant added without its multiplier fails to compile.
     pub const fn multiplier(self) -> f64 {
         match self {
             FrequencyUnit::Hz => 1e0,
@@ -153,10 +151,10 @@ impl FrequencyUnit {
         }
     }
 
-    /// Reconstruct a unit from its definition-order ordinal (0 = Hz, 1 = kHz,
-    /// …). The JS boundary carries units as plain numbers (the glue enum is
-    /// numeric), so glue converts back here — one place for the ordinal↔variant
-    /// mapping instead of a variant list per binding. Not exposed to py/ts.
+    /// Reconstruct a unit from its definition-order ordinal (0 = Hz, 1 = kHz, …). The
+    /// JS boundary carries units as plain numbers (the glue enum is numeric), so glue
+    /// converts back here (not exposed to py/ts): one place for the ordinal↔variant
+    /// mapping instead of a variant list per binding.
     pub fn from_ordinal(ordinal: u8) -> Option<Self> {
         Self::iter().nth(ordinal as usize)
     }

@@ -89,6 +89,9 @@ fn emit_enum(name: &str, variants: &[String]) -> String {
 }
 
 fn main() {
+    // macOS only: an extension-module cdylib links no libpython, so ld must allow the Python
+    // symbols to resolve at load time. maturin adds this itself; a plain `cargo build` does not.
+    pyo3_build_config::add_extension_module_link_args();
     println!("cargo:rerun-if-changed=../core/src/frequency.rs");
     let core_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../core/src/frequency.rs");
     let core_src = Path::new(&core_src);

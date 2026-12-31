@@ -5,7 +5,11 @@
 ### LL-014 全仓构建按发布形状建绑定（pyo3 extension-module）
 
 - 犯过：裸 shell 全仓构建时 pyo3 自选解释器没有可链接的 libpython，死在 cannot find -lpythonX.Y
-- 规则：全仓构建按发布形状建绑定——maturin 的 .so 本就不链 libpython，只有 pyo3 auto 形状才链，故看门狗带 `--features pyo3/extension-module`；真需要 libpython 的 stub_gen 由 `python/scripts/build.sh` 现算 LIBDIR
+- 规则：全仓构建按发布形状建绑定——maturin 的 .so 本就不链 libpython，只有 pyo3 auto 形状才链，故看门狗带 `--features pyo3/extension-module`；真需要 libpython 的 stub_gen 由 `python/scripts/build.sh` 现算 LIBDIR；macOS 上 extension-module 的 cdylib 由 `python/build.rs` 调 `pyo3_build_config::add_extension_module_link_args()` 补 `-undefined dynamic_lookup`（Linux/Windows no-op，实测）
+- 复发（2026-12-31，CI run 52899487559）：extension-module 在 macOS 让 cdylib 不链 libpython，
+  裸 `cargo build` 当场 Undefined symbols（rust darwin 格红）——maturin 自己传该链接参数
+  （其二进制含 `link-arg=-undefined`/`dynamic_lookup`），cargo 不补。未遵守原因：只在
+  Linux 验过"发布形状"就认定四端一致（LL-004 单 OS 模拟复现不了）
 - 复发检测：暂不可门禁化（形状固定在 `core/scripts/test.sh` 的构建参数里，删了 CI 仍绿——runner 镜像自带 dev 包，只有缺它的机器会红），review 核对
 
 ### LL-016 零拷贝 base-object 绑定与打包
@@ -13,20 +17,17 @@
 - 犯过：rust-numpy 0.25 无 `from_borrowed_data`；pyo3↔numpy 混版触发
   `links=python` 冲突；maturin 默认不打包 `.pyi`
 - 规则：`#[pyclass(frozen)]` Owner 持 `Array3` +
-  `PyArray3::borrow_from_array(&owner.get().data, owner.clone().into_any())`，
-  base object 保生命周期；pyo3 与 numpy 同 major 配对；maturin 配置
-  `include` 显式打包 `netwave.pyi`；`[lib]` 段 `name = "netwave"` 即
-  import 名；`crate-type = ["cdylib"]` 避 E0464 rlib 同名冲突
-- 复发检测：`test_from_data_s_view_is_zero_copy` 断言 `owndata is False`；
-  `pnpm test:cross`
+  `PyArray3::borrow_from_array(&owner.get().data, owner.clone().into_any())`，base object
+  保生命周期；pyo3 与 numpy 同 major 配对；maturin `include` 显式打包 `netwave.pyi`；
+  `[lib] name` 须与 maturin `module-name` 末段一致；`crate-type = ["cdylib"]` 避 E0464 同名冲突
+- 复发检测：`test_from_data_s_view_is_zero_copy` 断言 `owndata is False`；`pnpm test:cross`
 - 保留判定：零拷贝测试只断言 borrow，maturin 打包 `.pyi` 与 pyo3↔numpy 同 major 配对仍靠 review
 
 ### LL-023 改 core 后先 maturin develop
 
 - 犯过：直接 pytest 测到陈旧 .so；uv cache + target/release 双缓存致 .so
-  md5 新旧横跳；`uv run maturin develop` 装对新产物后，`uv run pytest` 的
-  隐式 sync 又用缓存旧 wheel 覆盖回旧的（症状：maturin 报 Installed、
-  site-packages/.so 却恒为旧大小与旧符号数）
+  md5 新旧横跳；`uv run maturin develop` 装对新产物后，`uv run pytest` 的隐式 sync
+  又用缓存旧 wheel 覆盖回旧的（症状：maturin 报 Installed、.so 恒为旧大小与旧符号数）
 - 规则：改 core 后先 `uv run --no-sync maturin develop`，再 `uv run --no-sync pytest`；`--no-sync` 阻断隐式 sync 回退
 - 缓存异常时全清重建：`rm -rf python/target`、`cargo clean -p netwave -p netwave-python`、`uv cache clean`；md5/大小对比 venv/.so vs target/debug vs target/release 定位陈旧产物（maturin wheel 走 release profile，debug 对不代表 release 对）
 - 复发检测：可门禁化——对拍前强制重建步骤；诊断口诀 `grep -ac <新符号> .so`
@@ -38,8 +39,7 @@
   还在（uv 默认不清理既有 venv 的多余包）
 - 规则：判断依赖是否移除以 `uv.lock` 为准，不信旧 venv；本地要清干净用
   `uv sync --exact`，CI 新建 venv 天然干净
-- 附带：根目录 `uv run` 时若 shell 激活了 `python/.venv`，uv 警告
-  `VIRTUAL_ENV ... ignored` 属正常（就近工程解析），不是错误
+- 附带：根目录 `uv run` 时若 shell 激活了 `python/.venv`，uv 警告 `VIRTUAL_ENV ... ignored` 属正常（就近工程解析），不是错误
 
 ### LL-077 同秒等长还原源文件后 pytest 跑陈旧字节码
 
