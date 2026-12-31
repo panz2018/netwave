@@ -111,9 +111,7 @@ oracle uv 环境、CI golden job）当前未落地，属独立里程碑另立 ch
 
 ### Requirement: 铁律六 大文件性能底线
 
-原生端（Python/Node）解析 50MB s4p MUST < 100ms；浏览器 wasm 单线程回退
-场景待 wasm 性能定标实测定标后回写本 spec。基准回归阈值与 CI job 编排以
-CI 配置与 `scripts/bench_gate.py` 为唯一真相源，本 spec 不重述。
+原生端（Python/Node）解析 50MB s4p MUST < 100ms。
 
 #### Scenario: 基准回归即红
 
@@ -631,9 +629,7 @@ MUST 门禁化：`scripts/check_proposal.py`（命令 `pnpm check:meta`）零豁
 
 `openspec/config.yaml` 的 `operations.apply.guidance` 每条 MUST 携带一个锚点词，
 在途 change 的 `tasks.md` MUST 逐条覆盖全部锚点。本规则由 `scripts/check_proposal.py`
-（命令 `pnpm check:meta`）强制：锚点提取、存在性判定、明示跳过出口、归档不回溯
-等细节以该脚本实现为唯一真相源，本 spec 不重述。存在理由：防 apply 收尾静默漏抄
-某条 guidance。
+（命令 `pnpm check:meta`）强制。
 
 #### Scenario: 缺锚点即红
 
@@ -705,10 +701,7 @@ Scenario；`AGENTS.md` 只留对应准则句与指向本 Requirement 的指针�
 "已 grep 确认"散文。两层闸门接进 `pnpm check:meta`（命令唯一定义处为根
 `package.json`）：常驻层 `scripts/check_dead_paths.py`（每次 `pnpm check` 必跑）
 与 apply 层 `scripts/check_proposal.py`（退役清单/搬动文件清单从 diff 机器推导
-并自判卷）。扫描域、被检 token 形态、例外三类与 allowlist、基线推导与回退出声
-等判定细节，以两脚本实现为唯一真相源，本 spec 不重述。容差：存在性与退出码
-闸门，无数值阈值。存在理由：把"漏报死引用"从 agent 自报改为机器判卷，agent
-少写或不写清单都无法绕过。
+并自判卷）。容差：存在性与退出码闸门，无数值阈值。
 
 #### Scenario: 现行态文档死路径即红
 
@@ -796,9 +789,7 @@ Scenario；`AGENTS.md` 只留对应准则句与指向本 Requirement 的指针�
 承担核验，核验链 MUST NOT 终止于任何 LLM 自报；`tasks.md` 每个任务行 MUST 带
 `验证:` 字段且值为可复跑命令，`验证: none` 不被接受。本规则由
 `scripts/check_tasks.py`（pre-commit 与 apply 末尾跑，MUST NOT 进 CI）与
-`scripts/check_proposal.py` 强制：复跑口径、去重、验证字段判定、不回溯归档等
-细节以两脚本实现为唯一真相源，本 spec 不重述。裁判是脚本而非子代理。存在理由：
-分离"声称完成"与"实际完成"。
+`scripts/check_proposal.py` 强制。裁判是脚本而非子代理。
 
 #### Scenario: 复跑退出码非零即红
 

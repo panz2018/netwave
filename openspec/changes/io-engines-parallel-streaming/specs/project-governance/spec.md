@@ -5,16 +5,13 @@
 ### Requirement: 铁律八 常驻 worker 数据权威与单点所有权
 
 浏览器端 wasm 实例 MUST 只存在于 worker 内：主线程 MUST NOT init wasm、
-MUST NOT 持有任何数据副本。常驻**主 worker** 至页面关闭，不做按需起停，且为
-**模块级单例**：同一页面内无论 import 多少次库入口、创建多少库实例（句柄），
-MUST 共用同一主 worker。解析并行允许主 worker 派生**临时解析 worker**
-（数量由 `navigator.hardwareConcurrency` 派生），任务完成即终止；解析 worker
-各自持有独立 wasm 实例，仅处理被 transfer 给它的字节区间与其产出的数值段。
-任一时刻每份数据 MUST 只有唯一所有者（单点所有权），跨线程移动 MUST 经显式
-transfer，MUST NOT 存在隐式复制路径（SharedArrayBuffer 属隐式共享，MUST
-NOT 采用——部署绑死 COOP/COEP）。数值容差不因本铁律改变，仍引用 manifest
-`core_tol`（铁律三）。transfer 零拷贝机制与跨 realm 内存生命周期的实现契约
-以代码与测试为唯一真相源，本 spec 不重述。
+MUST NOT 持有数据副本。常驻**主 worker** 至页面关闭、为**模块级单例**：
+同一页面内 import 多少次库入口、创建多少句柄都 MUST 共用它；并行解析允许
+其派生**临时解析 worker**（数量由 `navigator.hardwareConcurrency` 派生），
+任务完成即终止，各持独立 wasm 实例，只处理被 transfer 给它的字节区间与其
+产出的数值段。任一时刻每份数据 MUST 只有唯一所有者（单点所有权），跨线程
+移动 MUST 经显式 transfer，MUST NOT 存在隐式复制路径。数值容差不因本铁律改变，
+仍引用 manifest `core_tol`（铁律三）。
 
 #### Scenario: 主线程无 wasm
 
@@ -46,18 +43,15 @@ NOT 采用——部署绑死 COOP/COEP）。数值容差不因本铁律改变，
 ### Requirement: 铁律十二 API 名字单源，禁别名壳
 
 公开 API 的名称（方法/函数/属性）在 core/Python/node/浏览器 MUST 是同一个名字。
-统一 MUST 靠**直接命名实现**达成：core 里该函数就叫这个名字，绑定宏原样搬运同名
-方法——MUST NOT 在任何层添加转发到另一名字的别名函数/属性来"凑"统一。改名 MUST
+统一 MUST 靠**直接命名实现**达成：core 里该函数就叫这个名字，绑定宏原样搬运同名方法——MUST NOT 在任何层添加转发到另一名字的别名函数/属性来"凑"统一。改名 MUST
 连实现带名字一起改（重命名），MUST NOT 保留旧名作兼容别名（无 deprecated 转发、
 无 `free() { this.drop() }` 式垫片）。
 
-**平台能力独有成员豁免**：仅某端平台能力成立的动词（如浏览器 `toWritable`
-——node/python 无 WritableStream 目的地语义）MUST NOT 为凑三端相等而在其他端
-添加空壳实现；该成员 MUST 在闸门脚本的浏览器独有清单内显式登记，未登记的
-跨端缺失仍红。
+**平台能力独有成员豁免**：仅某端平台能力成立的动词（如浏览器 `toWritable`——
+node/python 无 WritableStream 目的地语义）MUST NOT 为凑三端相等而在其他端加空壳；
+该成员 MUST 在闸门脚本的浏览器独有清单内显式登记，未登记的跨端缺失仍红。
 
-工具链生成物名字不受本铁律管辖（如 wasm-bindgen 为导出类自动生成的 `free()`），
-但生成物 MUST NOT 出现在用户可见面。
+工具链生成物名字不受本铁律管辖（如 wasm-bindgen 为导出类自动生成的 `free()`），但生成物 MUST NOT 出现在用户可见面。
 
 #### Scenario: 别名壳即打回
 
@@ -93,6 +87,5 @@ NOT 采用——部署绑死 COOP/COEP）。数值容差不因本铁律改变，
 
 #### Scenario: 输出动词家族 to_* 机器强制
 
-- **WHEN** CI 运行 `scripts/check_verbs.py`，用户面出现任何 `write*` 前缀的输出
-  动词
+- **WHEN** CI 运行 `scripts/check_verbs.py`，用户面出现任何 `write*` 前缀的输出动词
 - **THEN** 闸门红：输出动词 MUST 取 `to_*` 前缀，`write*` 家族名禁止上浮用户面；判据唯一承载在闸门脚本

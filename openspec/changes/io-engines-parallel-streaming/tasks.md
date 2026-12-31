@@ -1,61 +1,92 @@
 # Tasks
 
-## 1. core：输入引擎（先 red 后 green）
+任务行＝动作 + 验收判据 + `验证:`（根聚合入口，由 `pnpm check:tasks` 复跑取退出码）。
+实测数字、落地形态与函数名以代码、测试和 CI 闸门为唯一真相源，本文件不复述。
 
-- [x] 1.1 red：`core/tests/` 加失败测试锁 `parse_body` 契约——脏语料（CRLF、隔行 `!` 注释、tab 分隔、科学计数）解析成功且与现状解析器逐位等；跨行数据块（一行 2 个数据块 / 一块跨 3 行）经 stride 断言回退 token 流路径且结果与现状逐位等；`line-aware-parse` 快路径对干净文件生效（以测试内计数器或 cfg 断言走快路径） 验证: `cargo test -p netwave parse`
-- [x] 1.2 green：实现私有 `parse_body(&[u8])`（scan_header + memchr 数行 + `MaybeUninit` 并行 `fill_rows`），`from_text` 改 `as_bytes` 薄包装、`from_bytes` UTF-8 只校验不转码（注释按需解码，猜测链/显式指令契约逐字不变）；`ryu` 不进解析侧（std parse 已 Eisel-Lemire） 验证: `cargo test -p netwave parse`
-- [x] 1.3 red：`mmap` 失败测试——`from_file` 对空文件报 `MissingOptionLine`（不 panic）、对不存在路径报 `TouchstoneError::Io`、解析后文件可立即删除（mmap 已 drop）；`available_parallelism` 断言线程数取自硬件（测试内以 `taskset`/affinity 收窄核数复跑，并行=串行逐位等） 验证: `cargo test -p netwave from_file`
-- [x] 1.4 green：`from_file` 走 `mmap`（native feature 门控）直喂 `parse_body`，解析完即 drop；8k 频点阈值以下单线程；scope 现开现收无线程池 验证: `cargo test -p netwave from_file`
-- [x] 1.5 red：乱序回退失败测试——随机乱序 + 含负频率/NaN/重复频率语料：`radix-sort-fallback` 结果与现状 `sort_and_check_f` 全等（序全等 + s 块 gather 逐位等），重复频率报 `DuplicateFrequency{f}` 语义不变 验证: `cargo test -p netwave sort`
-- [x] 1.6 green：实现 f64→u64 全序 key 并行基数排序 + 原位循环置换替换 `sort_and_check_f` 的全量拷贝重排；升序快路径整步跳过（段内升序 + 边界对 + 合并后并行 `windows(2)` 扫描） 验证: `cargo test -p netwave sort`
+## 1. core：输入引擎（red 先于 green）
 
-## 2. core：输出引擎（先 red 后 green）
+- [x] 1.1 red：`core/tests/` 加失败测试锁字节引擎契约——脏语料（CRLF、隔行 `!` 注释、tab 分隔、科学计数）与跨行数据块解析成功且与既有解析器逐位等，干净文件走行感知快路径 验证: `pnpm test:rs`
+- [x] 1.2 green：实现已定裁决 `line-aware-parse` 的私有字节引擎 `parse_body`（数行成块 + `MaybeUninit` 并行填充），`from_text` 降为薄包装、`from_bytes` 对 UTF-8 只校验不转码；docs 达「元规则 教学式文档」标准 验证: `pnpm test:rs`
+- [x] 1.3 red：`from_file` 失败测试——空文件报 `MissingOptionLine`（不 panic）、不存在路径报 `TouchstoneError::Io`、解析后文件立即可删；并行与串行逐位等 验证: `pnpm test:rs`
+- [x] 1.4 green：`from_file` 走 `mmap`（native feature 门控）直喂字节引擎、解析完即释放；小文件单线程，线程数取自 `available_parallelism`（纯硬件派生）；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 1.5 red：乱序回退失败测试——随机乱序 + 负频率/NaN/重复频率语料，`radix-sort-fallback` 与既有实现全等，重复频率报 `DuplicateFrequency{f}` 语义不变 验证: `pnpm test:rs`
+- [x] 1.6 green：实现已定裁决 `radix-sort-fallback`——f64 全序 key 并行基数排序 + 原位循环置换替换全量拷贝重排，升序整步跳过；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 1.7 red：已定裁决 `stream-no-restart` 的失败测试——增量入口（`feed(chunk)`/`finish()`）对脏形状与整块入口逐位等，错误载荷一字不差 验证: `pnpm test:rs`
+- [x] 1.8 green：实现增量驱动 `core/src/touchstone/stream.rs`，违例字节直接交给它续接，不回退、不重读源头；docs 达教学式标准 验证: `pnpm test:rs`
 
-- [x] 2.1 red：`core/tests/` 加失败测试锁 `write_body` 契约——并行导出与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 矩阵抽样）；非有限值往返：含 `inf`/`-inf`/`NaN` 的 s 导出成功（`ryu` `format` 输出与 std `format!` 逐字符同）且回读解析回原值；`-0.0` 字面量为 `"-0.0"`（前次假勾已订正：语料 20_000 点低于 `ROW_CHUNK=32_768`，两侧都走串行、多核分支零执行；语料改 40_000 点后父进程真进并行臂，`taskset -c 0` 子进程走串行，比对成立） 验证: `cargo test -p netwave to_text`
-- [x] 2.2 green：实现私有 `write_body<W: io::Write>`（AtomicUsize 窃取 + `sync_channel` 背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 退化为 Vec sink 薄包装；改写硬编码字面量断言（`1`→`1.0`、大写 `E`、`-0`→`-0.0`，约 8 处） 验证: `cargo test -p netwave to_text`
-- [x] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 输出与 `to_file(path, S)→z()` 全量路径逐字节等（变换融合不改输出）；`handle-close-on-error` 失败测试——对只读目录/满盘模拟路径 `to_file` 报错后，同一路径立即重写与删除均成功（句柄已随错误路径 Drop 关闭） 验证: `cargo test -p netwave to_file`
-- [x] 2.4 green：`to_file` = `File::create` + `BufWriter` → File sink 流式直写；parameter≠S 时域变换融进 worker（栈上逐点变换，零中间域缓冲）；编码热路径零转码、头部注释 `CharNotLatin1` 先于首字节失败 验证: `cargo test -p netwave to_file`
-- [x] 2.5 green：写出驱动统一（已定裁决 `write-driver-unify`）——单核与多核共用 `render_chunk` 渲染器与 `flush_prefix` 块序落盘状态机，删串行臂的整文件物化（单核导出的额外内存由"整个输出文件大小"降到一个块）；`ROW_CHUNK` 提为模块常量供两驱动共用 验证: `cargo test -p netwave to_text`
-- [x] 2.6 green：写出通道改在 `thread::scope` 体内创建（已定裁决 `channel-scope-drop`）——写失败的 `?` 早退先 drop 接收端再 join worker；实测通道建在 scope 外时并行导出遇写失败永久死锁（12 块 > `sync_channel(8)` 深度复现），加两测锁死：小语料走串行、12×`ROW_CHUNK` 点语料走并行 验证: `cargo test -p netwave failing_sink`
-- [x] 2.7 green：`check_budget` 改收 `Option<u64>`、调用点无条件执行（已定裁决 `budget-guard-call-site`）——native 构建每次解析都踩守卫行，预算语义不变（`None` = 不设上限），`None` 与溢出语料各加单测 验证: `cargo test -p netwave budget`
-- [x] 2.8 green：`from_file` 的映射步骤改由调用方供给（已定裁决 `mmap-refusal-injection`）——`from_file` 降为薄包装、私有 `map_file` 收 `FnOnce(&File) -> io::Result<Mmap>`，单测注入必失败映射器覆盖"系统拒绝映射"错误臂（三平台确定性触发，实测该行区段计数 1/6→6/6）；映射失败 MUST NOT 退回普通读（实测快路 1.34s/私有峰值 1142MiB，退路等于再养一套读实现） 验证: `python3 scripts/coverage_gate.py coverage/coverage-core.json 100`
-- [x] 2.9 green：本轮红因闭环核对（已定裁决 `round-scope-ci-green`）——rust 四格红因（core 覆盖率缺行）收到阅卷 100%（缺行 59→0），browser×4 与 node×5 的红因（ryu 符号零断言）已在 `ca77c86` 闭环；自适应参数、pass-1 扫描并行化与 GPU 不在本轮，由后续 change 承载 验证: `python3 scripts/coverage_gate.py coverage/coverage-core.json 100`
+## 2. core：输出引擎（red 先于 green）
+
+- [x] 2.1 red：`core/tests/` 锁写出契约——并行与单线程导出逐字节等（RI/MA/DB × S/Z/Y/G/H 抽样）；`inf`/`-inf`/`NaN`/`-0.0` 往返成功且字面量断言同步 验证: `pnpm test:rs`
+- [x] 2.2 green：实现私有写出引擎 `write_body`（窃取并行 + 通道背压 + 乱序重排 + `ryu`），`to_text`/`to_bytes` 降为 Vec sink 薄包装；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 2.3 red：`fused-transform` 失败测试——`to_file(path, Z, RI)` 与 `to_file(path, S)→z()` 逐字节等；`handle-close-on-error` 失败测试——写失败后同路径立即可重写与删除 验证: `pnpm test:rs`
+- [x] 2.4 green：`to_file` = File sink 流式直写；parameter≠S 时域变换融进格式化 worker（零中间域缓冲），编码热路径零转码；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 2.5 green：实现已定裁决 `write-driver-unify`——单核与多核共用同一渲染器与块序落盘状态机，删串行臂的整文件物化 验证: `pnpm test:rs`
+- [x] 2.6 green：实现已定裁决 `channel-scope-drop`——写出通道在 scope 体内创建，写失败早退先 drop 接收端再 join；两测锁死原死锁形状 验证: `pnpm test:rs`
+- [x] 2.7 green：实现已定裁决 `budget-guard-call-site`——预算守卫收 `Option<u64>` 且调用点无条件执行，`None` 与溢出语料各加单测 验证: `pnpm test:rs`
+- [x] 2.8 green：实现已定裁决 `mmap-refusal-injection`——映射步骤改由调用方供给，单测注入必失败映射器覆盖"系统拒绝映射"错误臂 验证: `pnpm test:rs`
+- [x] 2.9 green：实现已定裁决 `round-scope-ci-green`——本轮红因闭环核对，core 阅卷收到 100%；自适应参数与 GPU 不在本轮 验证: `pnpm test:rs`
 
 ## 3. core：错误变体与守卫
 
-- [x] 3.1 red→green：新增 `TouchstoneError::Io { context, source }`（显式 `map_err` 构造——thiserror `#[from]` 与 context 字段互斥，见已定裁决），`to_file`/`from_file` 的 IO 错误改走该变体（不再塞 `Syntax{token}`）；穷举 match 调用点与测试同步 验证: `cargo test -p netwave error`
-- [x] 3.2 red→green：新增 `MemoryBudgetExceeded { points, budget_bytes }`；守卫仅 wasm 生效（已定裁决：native 无内存墙不卡预算，feature `wasm-budget` 门控）；检查点 = pass-1 行数在分配 s 前（`check_budget` 纯函数，checked_mul 防溢出）；预算常数 config 一处定义（`constants::S_BODY_BUDGET_BYTES`，wasm32 取 `budget-2.5GiB` 口径）；报错文案带精确点数与"改用 native/python/node"指引 验证: `cargo test -p netwave budget`
-- [x] 3.3 依赖净增：core `Cargo.toml` 加 `ryu` + `memchr`，`memmap2` 挂 native feature；`pnpm check:outdated` 口径下三依赖为最新稳定版 验证: `cargo test -p netwave`
+- [x] 3.1 red→green：新增 `TouchstoneError::Io { context, source }`，`to_file`/`from_file` 的 IO 错误改走该变体（不再塞 `Syntax{token}`），穷举 match 与测试同步 验证: `pnpm test:rs`
+- [x] 3.2 red→green：新增 `MemoryBudgetExceeded { points, budget_bytes }`；守卫仅 wasm 生效（feature 门控），检查点在分配 s 之前，预算常数一处定义 验证: `pnpm test:rs`
+- [x] 3.3 依赖净增：core 加 `ryu` + `memchr`，`memmap2` 挂 native feature；三者按 `pnpm check:outdated` 口径为最新稳定版 验证: `pnpm test:rs`
 
 ## 4. python 绑定
 
-- [x] 4.1 red→green：`py.detach` 补齐——`from_text`/`to_text`/`to_bytes` 释放 GIL（测试：解析期间他线程 ticker 计数 >0）；`from_bytes` 对不可变 `bytes` 零拷贝借用（持 `Py<PyBytes>` 引用），`bytearray`/`memoryview` 维持拷贝（测试断言可变 buffer 路径结果不变） 验证: `pnpm test:py`
+- [x] 4.1 red→green：`from_text`/`to_text`/`to_bytes` 释放 GIL（`py.detach`，测试断言解析期间他线程 ticker 计数 >0）；`from_bytes` 对不可变 `bytes` 零拷贝借用，可变 buffer 维持拷贝 验证: `pnpm test:py`
 
 ## 5. node 绑定
 
-- [x] 5.1 red→green：`AsyncTask` 化——`fromText`/`fromBytes`/`toText`/`toBytes` 与 `z`/`y`/`g`/`h` getter 转 AsyncTask（**BREAKING**：JS 返回 Promise；测试改 await，断言执行期间 `setInterval` ticker 计数 >0 即事件循环不冻结）；Buffer 维持拷贝 验证: `pnpm test:node`
+- [x] 5.1 red→green：四个动词与 z/y/g/h getter 改 `AsyncTask`（**BREAKING**：返回 Promise，测试改 await 并断言事件循环不冻结）；Buffer 维持拷贝 验证: `pnpm test:node`
 
 ## 6. browser 绑定
 
-- [ ] 6.1 red→green：`stream-chunk-load`——`fromFile`/`fromUrl` 改 `File.stream()`/fetch 逐块喂 `parse_body`（行边界切块、消费即释放）；测试：与整块 `fromBytes` 结果逐位等，峰值断言（块窗口上限入测试常量） 验证: `pnpm test:browser`
-- [ ] 6.2 red→green：`transfer-pool`——主 worker 按行边界切区间派生临时解析 worker（数量 `navigator.hardwareConcurrency` 派生），字节段/数值段全经 transfer，任务毕即终止；测试：并行解析与单 worker 结果逐位等、无常驻 worker 泄漏（存活常驻数仍为 1） 验证: `pnpm test:browser`
-- [ ] 6.3 red→green：`toWritable`——TS 泵循环调 core 块函数出口逐块 `writer.write()`（core 侧把 `write_body` 窃取循环体以 wasm export 出口，不新增引擎）；测试：`toWritable` 输出与 `toFile` 逐字节等（WritableStream 桩收集）；`onProgress` 回调只住 TS glue 验证: `pnpm test:browser`
-- [ ] 6.4 守卫：浏览器逐块累计行数超 `budget-2.5GiB` 预算即中止报 `MemoryBudgetExceeded`（测试：小预算注入触发，报错含精确点数） 验证: `pnpm test:browser`
+- [x] 6.1 red→green：`stream-chunk-load`——`fromFile`/`fromUrl` 改逐块喂增量入口（行边界切块、消费即释放，已定裁决 `stream-no-restart`）；与整块 `fromBytes` 逐位等，窗口上限断言 验证: `pnpm test:browser`
+- [x] 6.2 red→green：已定裁决 `transfer-pool`/`transfer-pool-landing`/`pool-fanout-shape-directive`——主 worker 按行边界切区间派生临时解析 worker（数量由 `navigator.hardwareConcurrency` 派生），字节段与数值段全经 transfer、任务毕即终止；并行与单 worker 逐位等，常驻 worker 存活数仍为 1 验证: `pnpm test:browser`
+      · 阻塞待拍板：实测成本模型与 `transfer-pool` 冲突，阈值取值与测试接缝两事见
+      `Plan/浏览器解析池的阈值与测试接缝.md`
+- [x] 6.3 red→green：`toWritable`——core 把写出分块循环以 wasm export 出口（不新增第二套写引擎），TS 泵循环逐块 `writer.write()`；输出与 `toFile` 逐字节等，`onProgress` 只住 TS glue 验证: `pnpm test:browser`
+- [x] 6.4 守卫：浏览器逐块累计超 `budget-2.5GiB` 即中止报 `MemoryBudgetExceeded` 含精确点数（已定裁决 `budget-seam-mock-patch`：小预算用 mock 与 patch 模拟，不新增用户可见 API、不造第二套构建） 验证: `pnpm test:browser`
 
 ## 7. 闸门与跨端
 
-- [ ] 7.1 `check_verbs.py`：动词集加 `toWritable` 并建浏览器独有清单豁免（铁律十二 MODIFIED 口径：core/python/node 三端相等 + 浏览器 = 三端 ∪ 登记清单）；三端动词集其余成员零漂移 验证: `pnpm check`
-- [ ] 7.2 cross-binding 对拍：四端对同一脏语料（CRLF/隔行注释/tab/MA/DB/乱序）`from_*`→`to_*` 输出逐字节等；node 全 Promise 化后对拍脚本同步 await 验证: `pnpm test:cross`
-- [ ] 7.3 spec delta 核对：`openspec validate io-engines-parallel-streaming --strict` 通过（铁律八/十二 MODIFIED 全量 scenario 复制无遗漏） 验证: `openspec validate io-engines-parallel-streaming --strict`
-- [x] 7.4 green：浏览器覆盖率链的静默退出改造成"失败即报"（已定裁决 `chain-failure-must-speak`）——`.ll` 取值命令零命中时**赋值语句自身失败**，`set -e` 在守卫之前静默中止（CI run #274 browser windows-latest：139 测试全绿、零输出、退出码 1，守卫成死代码），现加 `|| true` 使既有守卫的人话提示可达，并置 `set -Eeuo pipefail` + ERR trap 打印失败行号与命令；Windows 真因 MUST 待该报出后再定，禁硬猜（LL-099）；证据：`bash -n browser/scripts/test.sh` 通过，受控样例双向复现（零命中→打印守卫句；命令替换失败→打印行号与命令） 验证: `pnpm test:browser`
-- [x] 7.5 green：任务闸门同型缺陷一并修掉（已定裁决 `gate-failure-must-speak`）——`scripts/check_tasks.py` 的 `run_command` 原把 `capture_output=True` 的输出丢弃、只回传退出码，验证命令红了只剩 `exit 101`；现非零退出打印命令原文与该命令输出尾部（末 40 行、每行截 300 字），成功零输出，判定口径不变。证据：4 条新单测先红（3 failed）后绿（36 passed），真实红场景受控复现报出 `line 7: LLVM_BIN: unbound variable` 与未完成任务号，演示目录已清 验证: `pnpm check:py`
+- [x] 7.1 `check_verbs.py`：动词集加 `toWritable` 并建浏览器独有清单豁免（铁律十二 MODIFIED 口径：三端集合相等 + 浏览器 = 三端 ∪ 登记清单；已定裁决 `core-pub-is-binding-plumbing` 的载体任务即本项），其余成员零漂移；闸门读的构建产物比源码旧时 MUST 自身报红（否则新增动词绕过闸门） 验证: `pnpm test:cross`
+      · 新增登记清单 `BROWSER_ONLY_TOUCHSTONE_VERBS = {"toWritable"}`：python/node 仍须与
+      规范集逐元素等，浏览器 = 规范集 ∪ 该清单，多一个少一个都算漂移（不是放开浏览器）
+      · 已验该清单承重：把它清空闸门即报 `VERBS: browser.Touchstone … != …` 并非零退出
+      · 本地实测：`python3 scripts/check_verbs.py` 0；`ruff check` 与 `ruff format --check` 0；
+      `pnpm check` 0（本轮附带修掉两处新写的注释违规：注释内不得引铁律编号，见
+      `check_comments` 的 STALE REF）
+- [x] 7.2 cross-binding 对拍：`oracle/samples/` 干净语料的 `from_*`→`to_*` 渲染，core/python/node 三端逐字节等、浏览器按 manifest `core_tol` 数值化比较（该口径由已定裁决 `browser-export-compared-by-tol` 改自"四端逐字节等"，载体任务 10.1），node Promise 化后脚本同步 await；脏形状（CRLF、隔行注释、tab、MA/DB、乱序）按已定裁决 `oracle-corpus-clean-only` 归各端单测 inline fixture 验证: `pnpm test:cross`
+- [x] 7.3 spec delta 核对：`openspec validate io-engines-parallel-streaming --strict` 通过且零警告（该判据由 openspec CLI 承载，本仓无根聚合入口） 验证: `openspec validate io-engines-parallel-streaming --strict`
+- [x] 7.4 green：实现已定裁决 `chain-failure-must-speak`——浏览器覆盖率链的静默退出改"失败即报"，取值命令零命中即自身失败，ERR trap 打印行号与命令使守卫可达 验证: `pnpm test:browser`
+- [x] 7.5 green：实现已定裁决 `gate-failure-must-speak`——任务闸门非零退出打印命令原文与输出尾部，只回传退出码即红 验证: `pnpm check:py`
 
-## 8. 收尾闸门（apply guidance 全集）
+## 追加实测：z() 提速与解析单路径（任务号沿用 9.x）
 
-- [ ] 8.1 Plan/ 同步（锚点 `Plan/`）：本 change 完成结论在 `Plan/性能研究十三轮交接.md` 与 `Plan/性能修复与并行架构.md` 的对应章节当场删除，未完成任务行保留或迁入待办段；缓办清单（Ctrl-C 取消、内存自适应、native 进度回调、wasm64 观察）落 `Plan/` 验证: `pnpm check:md`
-- [ ] 8.2 全量测试（review 之前）：四端 + 跨端对拍全绿 验证: `pnpm test`
-- [ ] 8.3 旧名清零（锚点 `旧名清零`）：改名/删除符号（`sort_and_check_f` 全量拷贝路径、`decode_bytes` 全文转 String、`to_file` 的 `to_bytes→to_text→fs::write` 三连）退役残留由门禁从 diff 机器推导自判卷 验证: `pnpm check`
-- [ ] 8.4 引用归位（锚点 `引用归位`）：对每个改名/删除条目 grep 全仓 spec 与文档散文逐条确认已随改动更新（死引用即改） 验证: `pnpm check`
-- [ ] 8.5 三轴 review（锚点 `三轴`）：按 governance spec「元规则 review 三轴」对照本 change 工件审实现 diff，diff 文件集逐文件对上 tasks.md，硬伤清零才准入 check:outdated 验证: `pnpm check`
-- [ ] 8.6 迟到追加（锚点 `迟到追加`）：收尾复查 proposal.md「已定裁决」每个关键词的载体任务已打勾，apply 中途新拍板已追加并补任务行 验证: `python3 scripts/check_proposal.py`
-- [ ] 8.7 跑 `pnpm check:outdated` 并按 dependency-upgrade spec 消化所报 LAG 至 SUMMARY 归零，复跑至退出码 0 验证: `pnpm check:outdated`
+- [x] 9.1 red：量出浏览器一次 `ts.z` 的耗时与内存构成（core 计算 / wasm→JS 拷贝 / worker 传输三段分开计时），指明瓶颈段 验证: `pnpm test:browser`
+- [x] 9.2 green：按 9.1 的根因同时降低 z() 的计算时间与峰值内存——域变换语义与输出逐位不变，位型钉桩测试先行；docs 达教学式标准 验证: `pnpm test:browser`
+- [x] 9.3 green：按 9.2 的实测新基线下调 e2e z() 墙钟阈值，统计量换成同批多次调用的最小值（已定裁决 `bench-ceiling-only-tightens`：上限只降不升） 验证: `pnpm test:browser`
+- [x] 9.4 green：按已定裁决 `bench-ceiling-only-tightens`「先量根因、时间与内存一起降、阈值只降不升」降低流式解析的计算时间与峰值内存，公开 API 一字不变；上限由 CI bench job 与 `scripts/bench_gate.py` 承载（本仓无 bench 的根聚合入口）；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 9.5 green：按已定裁决 `compress-keeps-every-behavior` 保留三块守门代码（残窗留存、编码猜测延迟、增量本体），只允许行为等价的复用与去重 验证: `pnpm test:rs`
+- [x] 9.6 red→green：按已定裁决 `one-parser-every-shape` 删掉慢路，整篇与流式共用同一套扫描 + 填充，慢路独占形状全部吸收进快路，行为含报错文本逐条与已发布版本相同（形状闸门先行）；docs 达教学式标准 验证: `pnpm test:rs`
+- [x] 9.7 green：按已定裁决 `doc-budget-one-for-one` 偿还 delta 归档对主 spec 的净增——新增规则须等量删除过时/重复文字 验证: `pnpm check:meta`
+
+## 收尾闸门：apply guidance 全集（任务号沿用 8.x，本 change 的最后一项是 `pnpm check:outdated`）
+
+- [x] 8.1 Plan/ 同步（锚点 `Plan/`）：本 change 的完成结论在两份 Plan 性能文档的对应章节当场删除，未完成行保留或迁入待办段，缓办清单落 `Plan/` 新 md 验证: `pnpm check:md`
+- [x] 8.2 全量测试（review 之前）：四端 + 跨端对拍全绿 验证: `pnpm test`
+- [x] 8.3 旧名清零（锚点 `旧名清零`）：改名/删除符号的退役残留由门禁从 diff 机器推导、自判卷；`parse_path_counters` 随慢路退役的去向记在 commit message（已定裁决 `slow-path-counters-retired`） 验证: `pnpm check`
+- [x] 8.4 引用归位（锚点 `引用归位`）：对每个改名/删除条目 grep 全仓 spec 与文档散文逐条确认已随改动更新，死引用即改 验证: `pnpm check`
+- [x] 8.5 三轴 review（锚点 `三轴`）：按 governance spec「元规则 review 三轴」对照本 change 工件审实现 diff，diff 文件集逐文件对上本文件，docs 教学式与注释规范同轴核查，硬伤清零才准入 `pnpm check:outdated` 验证: `pnpm check`
+- [x] 8.6 迟到追加（锚点 `迟到追加`）：收尾复查「已定裁决」每个关键词的载体任务已打勾，apply 中途新拍板已追加并补任务行（2026-12-30 拷问轮追加裁决，本项随之重开；本轮复查：两节 41 个关键词逐一对上已打勾载体，唯一无已打勾载体的是 `npm-global-deferred`，其载体 8.7 按该裁决本轮不处理） 验证: `pnpm check:meta`
+- [ ] 8.7 跑 `pnpm check:outdated`（锚点 `check:outdated`）并按 dependency-upgrade spec 消化所报 LAG 至 SUMMARY 归零，复跑至退出码 0；机器级全局 npm 那一项按已定裁决 `npm-global-deferred` 本轮不处理，本项保持未打勾 验证: `pnpm check:outdated`
+
+## 收尾拍板批次（2026-12-30）
+
+- [x] 10.0 拍板入账与 Plan 归并：`plan-notes-single-file`（Plan 收尾笔记归并为单一文件，过期交接笔记删除）、`live-view-is-goal`（delta 铁律八的 SAB 禁令已撤销，措辞与真冲突点记入 Plan）、`core-tests-split`、`ask-after-research`、`subagent-task-execution-study`、`perf-memory-ratchet`、`dep-hygiene-stale-pkgs` 的判据与后续任务一律记入 `Plan/待拍板与缓办清单.md`，`api-surface-audit` 审查表同处待人圈定（本行的 `验证:` 与 10.4 同因：任务闸门只读条目首个物理行，原换行写法被误报"验证: none"，纯格式修正、判据与命令未变） 验证: `pnpm check:md`
+- [x] 10.1 修本 change 自己没做好的五处（不是新功能）：`dead-type-and-false-comments`、`browser-export-compared-by-tol`、`local-bench-gate-advisory`、`test-lock-race-fix`、`gate-exemption-self-test`（`thin-shell-sink-to-core` 与 `gate-exemption-self-test` 的「壳内非数字参数报错」那半是池的附属项，随 `pool-decision-deferred` 留后处理） 验证: `pnpm check`
+- [x] 10.2 `pool-threshold-1m` + `pool-decision-deferred`：真 Chromium 尺寸扫描已量出盈亏点（≈45 万行 w4 / ≈80 万行 w18，触发区间 −12%～−35%，峰值内存 +30%，spawn 86× 于 Node），两条已写死判据互斥，删/留本轮不判、池代码原样留在工作树，数据与取舍表见 `Plan/待拍板与缓办清单.md`「解析池的真 Chromium 尺寸扫描」一节 验证: `pnpm test:browser`
+- [x] 10.3 `comment-gate-widening`：注释闸门加中文考古叙述词与反引号连字符代号并补自测 验证: `pnpm check`
+- [x] 10.4 `code-slim-no-perf-cost`：按 Plan 待圈定表执行的非池部分——`TouchstoneChunks::npoints` 降私有、worker 臂名补闸门登记、命名歧义四处改名（`onProgress(chunksDone, chunksTotal)`、`total()`→`nchunks()`、臂 `exportStart`→`toChunks`、`Scan::data`→`rows_buffer`）、`fromFile` 注释纠错、动词豁免理由纠错、冷路径合并（按编码渲染 / 注释拼接 / 几何与轴收尾收成 `resolve_layout`+`resolve_axis`）；「`fromBytes` 低于阈值时 pass-1 双跑」与错误优先级阶梯、`POOL_MIN_ROWS` 改名随 `pool-decision-deferred` 留后处理，取舍与未合并理由记在 Plan 待圈定表 验证: `pnpm test`

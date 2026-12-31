@@ -19,13 +19,13 @@ from_file ── mmap 直喂 ─┘   (私有)      to_file ── BufWriter<Fil
 
 ### parse_body（`pub(crate)`，字节层）
 
-- `scan_header`：行感知扫 `!`/`#` 头，借用不拷贝。
-- pass-1 `count_rows`：memchr SIMD 数 `\n`，行首字节快车道跳过 `!`/`#`/空行。
+- pass-1 `Scan::lines`：memchr 逐行分类 `!`/`#`/数据行，借用不拷贝；每行做
+  **stride token 数断言**，相符即记下行首偏移，违例（一行多块、一块跨行跨注释）
+  从该处起把字节重写成一表一块进 `Scan::joined`，pass-2 因此只有一条取值路径
+  （裁决 `one-parser-every-shape`，"行是排版单位非语义单位"契约不破）。
 - pass-2 `fill_rows`：`MaybeUninit` 缓冲上并行填充（`std::thread::scope`，
-  行数 ≥ 8k 频点才开线程）；行感知 + **每行 stride token 数断言**，任一违例
-  （跨行数据块——`core/src/touchstone.rs` 明文契约"行是排版单位非语义单位"）
-  → 整文件回退 token 流解析器（现状解析器保留为私有函数，罕见路径保正确不
-  保速度）。MA/DB `from_polar`、v1.x 2-port N 交换、单位换算落 Hz 都在此。
+  行数 ≥ 8k 频点才开线程），追加写入调用方 buffer。MA/DB `from_polar`、v1.x
+  2-port N 交换、单位换算落 Hz 都在此。
 - 有序快路径：段内升序 + 段边界对 + 合并后一次并行 `windows(2)` 扫描
   （兼查重复频率，`DuplicateFrequency{f}` 语义不变）。
 - 乱序回退：f64→u64 全序 key（负数取反/正数置符号位，与 `total_cmp` 可证明
@@ -38,6 +38,31 @@ from_file ── mmap 直喂 ─┘   (私有)      to_file ── BufWriter<Fil
 - `from_bytes`：UTF-8 = `std::str::from_utf8` 只校验不转码（数据行 ASCII，
   字节层解析与解码后解析逐位同）；latin-1 = 免校验；注释按需解码，编码契约
   （猜测链/显式指令）逐字不变。
+
+### 增量单遍入口（`stream-no-restart`，6.1 的地基）
+
+浏览器 `fromFile`/`fromUrl` 逐块喂字节，源头不可重读，故解析器本身 MUST 吃下
+全部形状（含脏数据），MUST NOT 回退重算。与 `parse_body` 跑**同一套**原语
+（`Scan::lines` + `fill_rows`），只换驱动：扫描器返回它「不能替未来回答」的首行
+偏移，驱动从该点起把字节留存（`parked`），EOF 用最终编码把这批字节再跑同一套
+两遍法——不存在第二套解析器（裁决 `one-parser-every-shape`）。
+
+- 残行留存待补：只在 `\n` 处切（0x0A 不会出现在 UTF-8 多字节序列内，故按行
+  解码与整篇解码逐位同），窗口 = 一次 `feed` 的字节 + 最长残行。
+- 留存只在答案未定时发生：编码仍未判定且非注释行含非 ASCII、选项行未读到却
+  已出现数据行、端口数未解析。数据行本身（含一行多块、跨行块）不留存——扫描器
+  当场重写成一表一块。
+- 编码猜测链不靠整篇校验：UTF-8 **增量**校验，注释按行留存原始字节（上限于
+  注释总字节，数据行纯 ASCII 与编码无关），判定延到 `finish` 渲染——"末尾一个
+  非法字节即整篇按 latin-1 渲染注释"的语义不变。BOM 只看头 3 字节。
+- 结构性错误（缺选项行 / 端口数 / `StrideDivisibility{len}`）延到收尾，数据
+  token 错误按文档序先行；残缺尾块里的坏 token 由 `Scan::tail_bad_token` 补报，
+  否则它不进任何行、会被 `StrideDivisibility` 吃掉（钉桩形状
+  `"raw 0xA0 separator then an invalid byte"`）。
+- 预算：无 pass-1 预行数，改每落一个块查一次；越界后停止填数但续扫到篇末，
+  `points` 仍报真实总点数。副作用（明示）：wasm 构建里"脏文件 + 超预算"在旧的
+  token 路径下完全不设防，改造后会被拦下——这是 6.4 要的口径，native 预算为
+  `None` 不受影响。
 
 ### write_body（`pub(crate) fn<W: io::Write>`）
 
@@ -74,16 +99,35 @@ from_file ── mmap 直喂 ─┘   (私有)      to_file ── BufWriter<Fil
   getter 全转 AsyncTask（**BREAKING**：JS 返回 Promise）。Buffer 维持拷贝
   （不 transfer，避免用户 Buffer 被 detach）。
 - **browser**：
-  - `fromFile`/`fromUrl` 流式喂块：`File.stream()`/fetch 响应逐块进 wasm，
-    每满行边界 count+fill、消费即释放；峰值 = s 本体 + 块窗口。
-  - 解析 worker 池：主 worker 按行边界切区间，字节段 transfer 给临时
-    worker（各持独立 wasm 实例），数值段 transfer 回主 worker 拼接；
-    `navigator.hardwareConcurrency` 派生数量；wasm 内 `available_parallelism()`
-    =1 自动门控 core 内部并行（同一份 core 代码）。
-  - `toWritable(writable, parameter, format, encoding?)`：TS 泵循环调 core
-    既有块函数（`write_body` 窃取循环体的 wasm 出口，`pub(crate)`→wasm
-    export）逐块 `writer.write()`；`toFile` 全量语义不变。进度回调只住 TS
-    glue（可选 `onProgress`，core 签名不碰）。
+  - `fromFile`/`fromUrl` 流式喂块：TS 只把 `File.stream()`/fetch 响应体作为
+    `ReadableStream` transfer 进 worker，wasm 侧按固定窗口（`subarray` 视图 +
+    一份复用缓冲）切片喂增量入口——行边界与残行由 core 解析器自己处理，浏览器
+    层不数行；消费即释放，峰值 = s 本体 + 一个窗口（Node/Chromium 会把整个
+    `File` 当一个块给出，故必须切片才守此界）。窗口内全是完整行时，增量入口把
+    它交给整篇路径同一套 `Scan` + 填充（不写第二份填充器），故流式与整块的
+    每行成本同级：实测出厂 wasm 上 `fromStream` / `fromBytes` = **1.07**
+    （ASCII 对照文档 10.89 ms / 11.65 ms）。留存的唯一例外：编码**仍可两种读法**
+    且首个含非 ASCII 的**数据/选项行**出现时，该处到篇末的字节 MUST 留存至
+    `finish`（判定只有 EOF 能做）；篇中已出现非法字节即已判 latin-1，不留存
+    （实测 raw 0xA0 分隔文档不再整篇留存）。注释行的非 ASCII 字节本就按原样
+    留存、`finish` 才渲染，与 token 切分无关，故不触发留存（中文注释文件因此
+    走快路：实测该形状 `fromStream` / `fromBytes` 由 1.58 → 1.16 → **1.07**）。
+  - 解析 worker 池（裁决 `transfer-pool-landing`）：主 worker 一次全量 pass-1
+    扫描即"计划"，按行首把字节切成区间，字节段与相对行首数组 transfer 给临时
+    worker（各持独立 wasm 实例，只跑 pass-2 取值），数值段 transfer 回主 worker
+    按序 push 进同一缓冲，收尾走与单线程同一条 `assemble`；
+    `navigator.hardwareConcurrency` 派生数量（TS 只搬运该数，判定在 core）；
+    wasm 内 `available_parallelism()`=1 自动门控 core 内部并行（同一份 core
+    代码）。逐位等由构造保证：行边界、脏形状改写、编码判定、注释与选项行全部
+    在主 worker 一次定死，worker 只按给定行首取值。
+  - `toWritable(writable, parameter, format, encoding?)`：core 侧把 `write_body`
+    的窃取循环体塌缩成**唯一的顺序块游标**，一次性导出（`to_text`/`to_bytes`/
+    `to_file` 的单线程分支）与浏览器增量导出消费同一游标——两条出口因此不可能
+    漂移，也不存在第二份写引擎。TS 泵循环逐块 `writer.write()`；`toFile` 全量
+    语义不变。进度回调只住 TS glue（可选 `onProgress`，core 签名不碰）。
+    泵的形状由本机实测锁定（Node 24 与 Chromium 双跑）：`close()` 后
+    `releaseLock()` 合法、写失败后 `abort(err)` resolve，故泵不 `releaseLock`、
+    失败时 await `abort(err)` 再原样上抛。
   - 预算：wasm32 s 本体 ≤ 2.5GiB config 常数；wasm64（Chrome 133/FF 134/
     Safari 27.3 已支持，rust Tier 3 + wasm-bindgen 未支持）成熟后调常数。
 
